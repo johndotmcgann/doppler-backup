@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Snapshots written in the same second are now ordered consistently: snapshot
+  queries tie-break on `id` so restore/`list` always pick the newest snapshot
+  rather than an arbitrary older one.
+
 ## [1.0.3] - 2026-10-06
 
 ### Fixed

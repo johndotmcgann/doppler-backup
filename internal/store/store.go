@@ -288,7 +288,7 @@ func (s *Store) LatestSnapshot(project, config string) (*Snapshot, error) {
 		SELECT id, project, config, taken_at, nonce, ciphertext
 		FROM snapshots
 		WHERE project = ? AND config = ?
-		ORDER BY taken_at DESC
+		ORDER BY taken_at DESC, id DESC
 		LIMIT 1`, project, config)
 	return scanSnapshot(row)
 }
@@ -322,11 +322,11 @@ func (s *Store) ListSnapshots(project string) ([]Snapshot, error) {
 	if project == "" {
 		rows, err = s.db.Query(`
 			SELECT id, project, config, taken_at, nonce, ciphertext
-			FROM snapshots ORDER BY taken_at DESC`)
+			FROM snapshots ORDER BY taken_at DESC, id DESC`)
 	} else {
 		rows, err = s.db.Query(`
 			SELECT id, project, config, taken_at, nonce, ciphertext
-			FROM snapshots WHERE project = ? ORDER BY taken_at DESC`, project)
+			FROM snapshots WHERE project = ? ORDER BY taken_at DESC, id DESC`, project)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("list snapshots: %w", err)
