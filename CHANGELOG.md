@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The `doppler` CLI is now invoked with a 2-minute per-call timeout so a hung
+  process (network stall, interactive login prompt, auth refresh) can no longer
+  block a backup/restore run forever.
+
 ## [1.0.3] - 2026-10-06
 
 ### Fixed
