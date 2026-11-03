@@ -147,6 +147,30 @@ func TestCurrentSaltErrorsWhenNoneStored(t *testing.T) {
 	}
 }
 
+func TestHasSalt(t *testing.T) {
+	st := openTestStore(t)
+
+	has, err := st.HasSalt()
+	if err != nil {
+		t.Fatalf("has salt (before ensure): %v", err)
+	}
+	if has {
+		t.Fatalf("expected no salt before EnsureSalt")
+	}
+
+	if _, _, err := st.EnsureSalt(func() ([]byte, error) { return []byte("some-salt-0123456"), nil }, testKDFParams); err != nil {
+		t.Fatalf("ensure salt: %v", err)
+	}
+
+	has, err = st.HasSalt()
+	if err != nil {
+		t.Fatalf("has salt (after ensure): %v", err)
+	}
+	if !has {
+		t.Fatalf("expected a salt after EnsureSalt")
+	}
+}
+
 func TestGetSnapshotReturnsNilWhenMissing(t *testing.T) {
 	st := openTestStore(t)
 

@@ -197,6 +197,20 @@ func (s *Store) EnsureSalt(generate func() ([]byte, error), defaultParams KDFPar
 	return salt, defaultParams, nil
 }
 
+// HasSalt reports whether the database already has a KDF salt (i.e. a
+// passphrase has already been set), which callers use to decide whether a
+// passphrase is being created or merely re-entered.
+func (s *Store) HasSalt() (bool, error) {
+	_, _, err := s.readSalt()
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read kdf salt: %w", err)
+	}
+	return true, nil
+}
+
 // CurrentSalt returns the database's KDF salt and parameters, or an error if
 // none has been stored yet (i.e. backup has never run against this
 // database).

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `backup` now verifies the supplied passphrase against the most recent
+  existing snapshot before writing anything, so a changed or mistyped
+  passphrase fails the run instead of silently storing snapshots that can
+  never be decrypted; the interactive prompt also asks for confirmation on
+  first use (when the database has no salt yet), so a typo can't quietly
+  become the database's passphrase.
+
 ## [1.0.3] - 2026-10-06
 
 ### Fixed
