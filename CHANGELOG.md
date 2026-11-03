@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `restore` now prints a warning to stderr when `/dev/shm` is unusable and
+  decrypted secrets are written to the OS temp dir instead.
+
 ## [1.0.3] - 2026-10-06
 
 ### Fixed
