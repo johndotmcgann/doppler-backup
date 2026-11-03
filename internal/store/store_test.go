@@ -313,6 +313,59 @@ func TestOpenRestrictsFilePermissions(t *testing.T) {
 	}
 }
 
+func TestOpenPathWithQueryAndFragment(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "backup?live#v1.db")
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	if err := st.SaveSnapshot("proj", "dev", []byte("n"), []byte("c")); err != nil {
+		t.Fatalf("save snapshot: %v", err)
+	}
+	got, err := st.LatestSnapshot("proj", "dev")
+	if err != nil {
+		t.Fatalf("latest snapshot: %v", err)
+	}
+	if got == nil {
+		t.Fatalf("expected a snapshot, got nil")
+	}
+
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("expected db file at %q: %v", path, err)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "backup")); !os.IsNotExist(err) {
+		t.Fatalf("expected no truncated-path db file, got %v", err)
+	}
+}
+
+func TestOpenRelativePath(t *testing.T) {
+	dir := t.TempDir()
+	oldwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatalf("chdir: %v", err)
+	}
+	defer func() { _ = os.Chdir(oldwd) }()
+
+	st, err := Open("rel.db")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	if err := st.SaveSnapshot("proj", "dev", []byte("n"), []byte("c")); err != nil {
+		t.Fatalf("save snapshot: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "rel.db")); err != nil {
+		t.Fatalf("expected db file at relative path: %v", err)
+	}
+}
+
 func TestOpenSetsBusyTimeout(t *testing.T) {
 	st := openTestStore(t)
 

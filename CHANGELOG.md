@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `store.Open` now builds the SQLite DSN as a `file:` URI, so a `--db` path
+  containing `?` or `#` opens the same file that was pre-created and chmod'd
+  instead of being truncated at those characters.
+
 ## [1.0.3] - 2026-10-06
 
 ### Fixed
