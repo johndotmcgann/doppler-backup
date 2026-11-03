@@ -489,6 +489,21 @@ func runRotate(dbPath, oldPassphrase, newPassphrase string) error {
 		return err
 	}
 
+	// Validate the old passphrase before copying the database: trial-decrypting
+	// one snapshot makes a wrong --old-passphrase fail here instead of leaving a
+	// stale ".bak-<ts>" full copy next to the database. Every snapshot shares
+	// the same passphrase-derived key, so one successful decrypt proves the
+	// passphrase is right for all of them.
+	snaps, err := st.ListSnapshots("")
+	if err != nil {
+		return err
+	}
+	if len(snaps) > 0 {
+		if _, err := crypto.Decrypt(oldKey, snaps[0].Nonce, snaps[0].Ciphertext); err != nil {
+			return err
+		}
+	}
+
 	backupPath, err := copyFile(dbPath)
 	if err != nil {
 		return fmt.Errorf("back up database before rotation: %w", err)

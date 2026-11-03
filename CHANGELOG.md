@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `rotate` no longer leaves a stale `.bak-<ts>` full copy of the database
+  beside it when given a wrong `--old-passphrase`: it trial-decrypts one
+  snapshot to validate the passphrase before copying.
+
 ## [1.0.3] - 2026-10-06
 
 ### Fixed
