@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `list` no longer loads every snapshot's encrypted payload into memory: it now
+  uses a metadata-only query, so large databases list without pulling ciphertext.
+
 ## [1.0.3] - 2026-10-06
 
 ### Fixed

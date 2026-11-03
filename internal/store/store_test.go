@@ -69,7 +69,11 @@ func TestRotateKeyReencryptsAndUpdatesSalt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list snapshots: %v", err)
 	}
-	for _, snap := range snaps {
+	for _, meta := range snaps {
+		snap, err := st.GetSnapshot(meta.ID)
+		if err != nil {
+			t.Fatalf("get snapshot %d: %v", meta.ID, err)
+		}
 		if string(snap.Nonce) != "nonce1-r" && string(snap.Nonce) != "nonce2-r" {
 			t.Fatalf("snapshot %d not re-encrypted: nonce=%q", snap.ID, snap.Nonce)
 		}
@@ -106,7 +110,11 @@ func TestRotateKeyRollsBackOnError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list snapshots: %v", err)
 	}
-	for _, snap := range snaps {
+	for _, meta := range snaps {
+		snap, err := st.GetSnapshot(meta.ID)
+		if err != nil {
+			t.Fatalf("get snapshot %d: %v", meta.ID, err)
+		}
 		if string(snap.Nonce) != "nonce1" && string(snap.Nonce) != "nonce2" {
 			t.Fatalf("snapshot %d was modified despite rollback: nonce=%q", snap.ID, snap.Nonce)
 		}
@@ -198,6 +206,39 @@ func TestSaveAndGetSnapshot(t *testing.T) {
 	}
 	if byID == nil || byID.ID != latest.ID {
 		t.Fatalf("expected get snapshot to return same row as latest, got %+v", byID)
+	}
+}
+
+func TestListSnapshotsReturnsMetadataOnly(t *testing.T) {
+	st := openTestStore(t)
+
+	if err := st.SaveSnapshot("proj", "dev", []byte("nonce"), []byte("ciphertext")); err != nil {
+		t.Fatalf("save snapshot: %v", err)
+	}
+
+	snaps, err := st.ListSnapshots("proj")
+	if err != nil {
+		t.Fatalf("list snapshots: %v", err)
+	}
+	if len(snaps) != 1 {
+		t.Fatalf("expected 1 snapshot, got %d", len(snaps))
+	}
+	meta := snaps[0]
+	if meta.Project != "proj" || meta.Config != "dev" {
+		t.Fatalf("unexpected metadata: %+v", meta)
+	}
+	if meta.ID == 0 {
+		t.Fatalf("expected non-zero id, got %+v", meta)
+	}
+
+	// The full payload must still be reachable via GetSnapshot; list only
+	// carries metadata.
+	full, err := st.GetSnapshot(meta.ID)
+	if err != nil {
+		t.Fatalf("get snapshot: %v", err)
+	}
+	if string(full.Nonce) != "nonce" || string(full.Ciphertext) != "ciphertext" {
+		t.Fatalf("unexpected payload: %+v", full)
 	}
 }
 
