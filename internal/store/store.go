@@ -19,6 +19,7 @@ type Snapshot struct {
 	TakenAt    time.Time
 	Nonce      []byte
 	Ciphertext []byte
+	Format     int
 }
 
 type Store struct {
@@ -104,7 +105,8 @@ func (s *Store) migrate() error {
 			config     TEXT NOT NULL,
 			taken_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
 			nonce      BLOB NOT NULL,
-			ciphertext BLOB NOT NULL
+			ciphertext BLOB NOT NULL,
+			format     INTEGER NOT NULL DEFAULT 0
 		);
 		CREATE INDEX IF NOT EXISTS idx_snapshots_project_config
 			ON snapshots(project, config, taken_at);
@@ -118,7 +120,10 @@ func (s *Store) migrate() error {
 	// parameters those older databases were actually created with (scrypt's
 	// 2009 "interactive" defaults), so existing keys keep re-deriving
 	// correctly.
-	return s.addMissingKDFColumns()
+	if err := s.addMissingKDFColumns(); err != nil {
+		return err
+	}
+	return s.addMissingSnapshotFormatColumn()
 }
 
 func (s *Store) addMissingKDFColumns() error {
@@ -155,6 +160,43 @@ func (s *Store) addMissingKDFColumns() error {
 		if _, err := s.db.Exec(col.ddl); err != nil {
 			return fmt.Errorf("add %s column: %w", col.name, err)
 		}
+	}
+	return nil
+}
+
+// addMissingSnapshotFormatColumn adds the snapshots.format column to a
+// database created before it existed. The DEFAULT 0 means pre-existing rows
+// — which were written before AAD binding — are tagged as the legacy
+// unbound format, so decryption still passes nil associated data for them.
+func (s *Store) addMissingSnapshotFormatColumn() error {
+	rows, err := s.db.Query(`PRAGMA table_info(snapshots)`)
+	if err != nil {
+		return fmt.Errorf("inspect snapshots schema: %w", err)
+	}
+	have := false
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notNull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
+			rows.Close()
+			return fmt.Errorf("read snapshots schema: %w", err)
+		}
+		if name == "format" {
+			have = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("iterate snapshots schema: %w", err)
+	}
+	rows.Close()
+	if have {
+		return nil
+	}
+	if _, err := s.db.Exec(`ALTER TABLE snapshots ADD COLUMN format INTEGER NOT NULL DEFAULT 0`); err != nil {
+		return fmt.Errorf("add format column: %w", err)
 	}
 	return nil
 }
@@ -221,7 +263,7 @@ func (s *Store) RotateKey(newSalt []byte, newParams KDFParams, reencrypt func(Sn
 		return 0, fmt.Errorf("begin rotation: %w", err)
 	}
 
-	rows, err := tx.Query(`SELECT id, project, config, taken_at, nonce, ciphertext FROM snapshots`)
+	rows, err := tx.Query(`SELECT id, project, config, taken_at, nonce, ciphertext, format FROM snapshots`)
 	if err != nil {
 		tx.Rollback()
 		return 0, fmt.Errorf("read snapshots: %w", err)
@@ -229,7 +271,7 @@ func (s *Store) RotateKey(newSalt []byte, newParams KDFParams, reencrypt func(Sn
 	var snaps []Snapshot
 	for rows.Next() {
 		var snap Snapshot
-		if err := rows.Scan(&snap.ID, &snap.Project, &snap.Config, &snap.TakenAt, &snap.Nonce, &snap.Ciphertext); err != nil {
+		if err := rows.Scan(&snap.ID, &snap.Project, &snap.Config, &snap.TakenAt, &snap.Nonce, &snap.Ciphertext, &snap.Format); err != nil {
 			rows.Close()
 			tx.Rollback()
 			return 0, fmt.Errorf("read snapshot row: %w", err)
@@ -269,11 +311,12 @@ func (s *Store) RotateKey(newSalt []byte, newParams KDFParams, reencrypt func(Sn
 	return len(snaps), nil
 }
 
-// SaveSnapshot inserts a new encrypted snapshot row for project/config.
-func (s *Store) SaveSnapshot(project, config string, nonce, ciphertext []byte) error {
+// SaveSnapshot inserts a new encrypted snapshot row for project/config with
+// the given on-disk format flag.
+func (s *Store) SaveSnapshot(project, config string, format int, nonce, ciphertext []byte) error {
 	_, err := s.db.Exec(
-		`INSERT INTO snapshots (project, config, nonce, ciphertext) VALUES (?, ?, ?, ?)`,
-		project, config, nonce, ciphertext,
+		`INSERT INTO snapshots (project, config, format, nonce, ciphertext) VALUES (?, ?, ?, ?, ?)`,
+		project, config, format, nonce, ciphertext,
 	)
 	if err != nil {
 		return fmt.Errorf("save snapshot for %s/%s: %w", project, config, err)
@@ -285,7 +328,7 @@ func (s *Store) SaveSnapshot(project, config string, nonce, ciphertext []byte) e
 // if none exists.
 func (s *Store) LatestSnapshot(project, config string) (*Snapshot, error) {
 	row := s.db.QueryRow(`
-		SELECT id, project, config, taken_at, nonce, ciphertext
+		SELECT id, project, config, taken_at, nonce, ciphertext, format
 		FROM snapshots
 		WHERE project = ? AND config = ?
 		ORDER BY taken_at DESC
@@ -296,7 +339,7 @@ func (s *Store) LatestSnapshot(project, config string) (*Snapshot, error) {
 // GetSnapshot returns the snapshot with the given id, or nil if none exists.
 func (s *Store) GetSnapshot(id int64) (*Snapshot, error) {
 	row := s.db.QueryRow(`
-		SELECT id, project, config, taken_at, nonce, ciphertext
+		SELECT id, project, config, taken_at, nonce, ciphertext, format
 		FROM snapshots
 		WHERE id = ?`, id)
 	return scanSnapshot(row)
@@ -304,7 +347,7 @@ func (s *Store) GetSnapshot(id int64) (*Snapshot, error) {
 
 func scanSnapshot(row *sql.Row) (*Snapshot, error) {
 	var snap Snapshot
-	err := row.Scan(&snap.ID, &snap.Project, &snap.Config, &snap.TakenAt, &snap.Nonce, &snap.Ciphertext)
+	err := row.Scan(&snap.ID, &snap.Project, &snap.Config, &snap.TakenAt, &snap.Nonce, &snap.Ciphertext, &snap.Format)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -321,11 +364,11 @@ func (s *Store) ListSnapshots(project string) ([]Snapshot, error) {
 	var err error
 	if project == "" {
 		rows, err = s.db.Query(`
-			SELECT id, project, config, taken_at, nonce, ciphertext
+			SELECT id, project, config, taken_at, nonce, ciphertext, format
 			FROM snapshots ORDER BY taken_at DESC`)
 	} else {
 		rows, err = s.db.Query(`
-			SELECT id, project, config, taken_at, nonce, ciphertext
+			SELECT id, project, config, taken_at, nonce, ciphertext, format
 			FROM snapshots WHERE project = ? ORDER BY taken_at DESC`, project)
 	}
 	if err != nil {
@@ -336,7 +379,7 @@ func (s *Store) ListSnapshots(project string) ([]Snapshot, error) {
 	var snaps []Snapshot
 	for rows.Next() {
 		var snap Snapshot
-		if err := rows.Scan(&snap.ID, &snap.Project, &snap.Config, &snap.TakenAt, &snap.Nonce, &snap.Ciphertext); err != nil {
+		if err := rows.Scan(&snap.ID, &snap.Project, &snap.Config, &snap.TakenAt, &snap.Nonce, &snap.Ciphertext, &snap.Format); err != nil {
 			return nil, fmt.Errorf("read snapshot row: %w", err)
 		}
 		snaps = append(snaps, snap)

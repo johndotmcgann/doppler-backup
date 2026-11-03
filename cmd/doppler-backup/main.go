@@ -225,6 +225,30 @@ func openStoreAndKey(dbPath, passphrase string) (*store.Store, []byte, error) {
 	return st, key, nil
 }
 
+// snapshotFormatAAD is the on-disk format flag for snapshots whose
+// ciphertext is AAD-bound to their project/config. Format 0 — the historical
+// default, backfilled onto rows written before this schema — is the legacy
+// unbound format with no associated data.
+const snapshotFormatAAD = 1
+
+// snapshotAAD returns the additional authenticated data binding a snapshot's
+// ciphertext to its project and config, so a row can't be swapped between
+// configs and still decrypt on restore. project and config are joined with a
+// NUL byte, which a valid Doppler name never contains.
+func snapshotAAD(project, config string) []byte {
+	return []byte(project + "\x00" + config)
+}
+
+// snapshotAADFor returns the associated data a stored snapshot was encrypted
+// under: project/config for AAD-bound (snapshotFormatAAD) rows, nil for the
+// legacy unbound format.
+func snapshotAADFor(snap store.Snapshot) []byte {
+	if snap.Format == snapshotFormatAAD {
+		return snapshotAAD(snap.Project, snap.Config)
+	}
+	return nil
+}
+
 func runBackupWithClient(client dopplerClient, dbPath, project, passphrase string) error {
 	if err := checkDopplerVersion(client); err != nil {
 		return err
@@ -281,11 +305,11 @@ func backupOne(st *store.Store, client dopplerClient, key []byte, project, confi
 	if err != nil {
 		return fmt.Errorf("encode secrets: %w", err)
 	}
-	nonce, ciphertext, err := crypto.Encrypt(key, plaintext)
+	nonce, ciphertext, err := crypto.Encrypt(key, plaintext, snapshotAAD(project, config))
 	if err != nil {
 		return err
 	}
-	return st.SaveSnapshot(project, config, nonce, ciphertext)
+	return st.SaveSnapshot(project, config, snapshotFormatAAD, nonce, ciphertext)
 }
 
 func newRestoreCmd(dbPath *string) *cobra.Command {
@@ -366,7 +390,7 @@ func runRestoreWithClient(client dopplerClient, dbPath, project, config, passphr
 		return fmt.Errorf("no snapshot found for %s/%s", project, config)
 	}
 
-	plaintext, err := crypto.Decrypt(key, snap.Nonce, snap.Ciphertext)
+	plaintext, err := crypto.Decrypt(key, snap.Nonce, snap.Ciphertext, snapshotAADFor(*snap))
 	if err != nil {
 		return err
 	}
@@ -505,11 +529,12 @@ func runRotate(dbPath, oldPassphrase, newPassphrase string) error {
 	}
 
 	n, err := st.RotateKey(newSalt, store.KDFParams(newParams), func(snap store.Snapshot) (nonce, ciphertext []byte, err error) {
-		plaintext, err := crypto.Decrypt(oldKey, snap.Nonce, snap.Ciphertext)
+		aad := snapshotAADFor(snap)
+		plaintext, err := crypto.Decrypt(oldKey, snap.Nonce, snap.Ciphertext, aad)
 		if err != nil {
 			return nil, nil, err
 		}
-		return crypto.Encrypt(newKey, plaintext)
+		return crypto.Encrypt(newKey, plaintext, aad)
 	})
 	if err != nil {
 		return err

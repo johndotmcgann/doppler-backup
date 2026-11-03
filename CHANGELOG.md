@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Snapshot ciphertexts are now bound to their project/config via AES-GCM
+  additional authenticated data, so a row swapped between configs in the
+  database no longer decrypts and uploads the wrong secrets on restore.
+  A new `snapshots.format` column tags new rows as AAD-bound while existing
+  rows keep decrypting under the legacy unbound format.
+
 ## [1.0.3] - 2026-10-06
 
 ### Fixed

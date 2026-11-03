@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"database/sql"
 	"errors"
 	"io"
 	"log"
@@ -270,11 +271,11 @@ func TestRunRestoreWithClientLatestSnapshot(t *testing.T) {
 		t.Fatalf("derive key: %v", err)
 	}
 	plaintext := []byte(`{"KEY":"val"}`)
-	nonce, ciphertext, err := crypto.Encrypt(key, plaintext)
+	nonce, ciphertext, err := crypto.Encrypt(key, plaintext, snapshotAAD("proj", "dev"))
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
-	if err := st.SaveSnapshot("proj", "dev", nonce, ciphertext); err != nil {
+	if err := st.SaveSnapshot("proj", "dev", snapshotFormatAAD, nonce, ciphertext); err != nil {
 		t.Fatalf("save snapshot: %v", err)
 	}
 	st.Close()
@@ -391,11 +392,11 @@ func signalTestChildMain() {
 	if err != nil {
 		log.Fatalf("derive key: %v", err)
 	}
-	nonce, ciphertext, err := crypto.Encrypt(key, []byte(`{"KEY":"val"}`))
+	nonce, ciphertext, err := crypto.Encrypt(key, []byte(`{"KEY":"val"}`), snapshotAAD("proj", "dev"))
 	if err != nil {
 		log.Fatalf("encrypt: %v", err)
 	}
-	if err := st.SaveSnapshot("proj", "dev", nonce, ciphertext); err != nil {
+	if err := st.SaveSnapshot("proj", "dev", snapshotFormatAAD, nonce, ciphertext); err != nil {
 		log.Fatalf("save snapshot: %v", err)
 	}
 	st.Close()
@@ -507,11 +508,11 @@ func TestRunRestoreWithClientSpecificSnapshotID(t *testing.T) {
 	}
 
 	firstPlaintext := []byte(`{"KEY":"first"}`)
-	nonce1, ciphertext1, err := crypto.Encrypt(key, firstPlaintext)
+	nonce1, ciphertext1, err := crypto.Encrypt(key, firstPlaintext, snapshotAAD("proj", "dev"))
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
-	if err := st.SaveSnapshot("proj", "dev", nonce1, ciphertext1); err != nil {
+	if err := st.SaveSnapshot("proj", "dev", snapshotFormatAAD, nonce1, ciphertext1); err != nil {
 		t.Fatalf("save snapshot 1: %v", err)
 	}
 	firstSnap, err := st.LatestSnapshot("proj", "dev")
@@ -520,11 +521,11 @@ func TestRunRestoreWithClientSpecificSnapshotID(t *testing.T) {
 	}
 
 	secondPlaintext := []byte(`{"KEY":"second"}`)
-	nonce2, ciphertext2, err := crypto.Encrypt(key, secondPlaintext)
+	nonce2, ciphertext2, err := crypto.Encrypt(key, secondPlaintext, snapshotAAD("proj", "dev"))
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
-	if err := st.SaveSnapshot("proj", "dev", nonce2, ciphertext2); err != nil {
+	if err := st.SaveSnapshot("proj", "dev", snapshotFormatAAD, nonce2, ciphertext2); err != nil {
 		t.Fatalf("save snapshot 2: %v", err)
 	}
 	st.Close()
@@ -562,11 +563,11 @@ func TestRunRestoreWithClientWrongPassphraseFails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("derive key: %v", err)
 	}
-	nonce, ciphertext, err := crypto.Encrypt(key, []byte(`{"KEY":"val"}`))
+	nonce, ciphertext, err := crypto.Encrypt(key, []byte(`{"KEY":"val"}`), snapshotAAD("proj", "dev"))
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
-	if err := st.SaveSnapshot("proj", "dev", nonce, ciphertext); err != nil {
+	if err := st.SaveSnapshot("proj", "dev", snapshotFormatAAD, nonce, ciphertext); err != nil {
 		t.Fatalf("save snapshot: %v", err)
 	}
 	st.Close()
@@ -574,6 +575,71 @@ func TestRunRestoreWithClientWrongPassphraseFails(t *testing.T) {
 	client := &fakeClient{}
 	if err := runRestoreWithClient(client, dbPath, "proj", "dev", "wrong-passphrase", 0); err == nil {
 		t.Fatalf("expected error when restoring with the wrong passphrase")
+	}
+}
+
+// TestRunRestoreWithClientRejectsCrossConfigSwap exercises the exact attack
+// F15 describes: with write access to the database, an attacker swaps the
+// ciphertext between two configs' rows. AAD binding must make restore fail
+// instead of silently uploading the other config's secrets.
+func TestRunRestoreWithClientRejectsCrossConfigSwap(t *testing.T) {
+	dbPath := setTestDB(t)
+
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	salt, params, err := st.EnsureSalt(crypto.GenerateSalt, testKDFParams)
+	if err != nil {
+		t.Fatalf("ensure salt: %v", err)
+	}
+	key, err := crypto.DeriveKey("passphrase", salt, crypto.Params(params))
+	if err != nil {
+		t.Fatalf("derive key: %v", err)
+	}
+
+	devNonce, devCipher, err := crypto.Encrypt(key, []byte(`{"KEY":"dev"}`), snapshotAAD("proj", "dev"))
+	if err != nil {
+		t.Fatalf("encrypt dev: %v", err)
+	}
+	if err := st.SaveSnapshot("proj", "dev", snapshotFormatAAD, devNonce, devCipher); err != nil {
+		t.Fatalf("save dev snapshot: %v", err)
+	}
+	prdNonce, prdCipher, err := crypto.Encrypt(key, []byte(`{"KEY":"prd"}`), snapshotAAD("proj", "prd"))
+	if err != nil {
+		t.Fatalf("encrypt prd: %v", err)
+	}
+	if err := st.SaveSnapshot("proj", "prd", snapshotFormatAAD, prdNonce, prdCipher); err != nil {
+		t.Fatalf("save prd snapshot: %v", err)
+	}
+
+	dev, err := st.LatestSnapshot("proj", "dev")
+	if err != nil {
+		t.Fatalf("latest dev snapshot: %v", err)
+	}
+	prd, err := st.LatestSnapshot("proj", "prd")
+	if err != nil {
+		t.Fatalf("latest prd snapshot: %v", err)
+	}
+	st.Close()
+
+	raw, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	if _, err := raw.Exec(`UPDATE snapshots SET nonce = ?, ciphertext = ? WHERE id = ?`, prd.Nonce, prd.Ciphertext, dev.ID); err != nil {
+		t.Fatalf("swap dev row: %v", err)
+	}
+	if _, err := raw.Exec(`UPDATE snapshots SET nonce = ?, ciphertext = ? WHERE id = ?`, dev.Nonce, dev.Ciphertext, prd.ID); err != nil {
+		t.Fatalf("swap prd row: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close raw db: %v", err)
+	}
+
+	client := &fakeClient{}
+	if err := runRestoreWithClient(client, dbPath, "proj", "dev", "passphrase", 0); err == nil {
+		t.Fatalf("expected restore to fail after swapping ciphertext across configs")
 	}
 }
 
@@ -592,11 +658,11 @@ func TestRunRotateEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("derive old key: %v", err)
 	}
-	nonce, ciphertext, err := crypto.Encrypt(oldKey, []byte(`{"KEY":"val"}`))
+	nonce, ciphertext, err := crypto.Encrypt(oldKey, []byte(`{"KEY":"val"}`), snapshotAAD("proj", "dev"))
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
-	if err := st.SaveSnapshot("proj", "dev", nonce, ciphertext); err != nil {
+	if err := st.SaveSnapshot("proj", "dev", snapshotFormatAAD, nonce, ciphertext); err != nil {
 		t.Fatalf("save snapshot: %v", err)
 	}
 	st.Close()
@@ -904,7 +970,7 @@ func TestRunListEmptyAndPopulated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
-	if err := st.SaveSnapshot("proj-a", "dev", []byte("n"), []byte("c")); err != nil {
+	if err := st.SaveSnapshot("proj-a", "dev", 0, []byte("n"), []byte("c")); err != nil {
 		t.Fatalf("save snapshot: %v", err)
 	}
 	st.Close()
