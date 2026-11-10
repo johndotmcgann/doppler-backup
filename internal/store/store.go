@@ -384,18 +384,29 @@ func scanSnapshot(row *sql.Row) (*Snapshot, error) {
 	return &snap, nil
 }
 
-// ListSnapshots returns snapshots newest-first, optionally filtered to a
-// single project.
-func (s *Store) ListSnapshots(project string) ([]Snapshot, error) {
+// SnapshotMeta is the non-secret portion of a Snapshot: the fields needed to
+// list snapshots without pulling encrypted payloads into memory.
+type SnapshotMeta struct {
+	ID      int64
+	Project string
+	Config  string
+	TakenAt time.Time
+}
+
+// ListSnapshots returns snapshot metadata newest-first, optionally filtered
+// to a single project. It deliberately omits nonce/ciphertext/format so
+// listing a large database doesn't load every encrypted payload into memory;
+// use GetSnapshot, LatestSnapshot or NewestSnapshot for a payload.
+func (s *Store) ListSnapshots(project string) ([]SnapshotMeta, error) {
 	var rows *sql.Rows
 	var err error
 	if project == "" {
 		rows, err = s.db.Query(`
-			SELECT id, project, config, taken_at, nonce, ciphertext, format
+			SELECT id, project, config, taken_at
 			FROM snapshots ORDER BY taken_at DESC, id DESC`)
 	} else {
 		rows, err = s.db.Query(`
-			SELECT id, project, config, taken_at, nonce, ciphertext, format
+			SELECT id, project, config, taken_at
 			FROM snapshots WHERE project = ? ORDER BY taken_at DESC, id DESC`, project)
 	}
 	if err != nil {
@@ -403,10 +414,10 @@ func (s *Store) ListSnapshots(project string) ([]Snapshot, error) {
 	}
 	defer rows.Close()
 
-	var snaps []Snapshot
+	var snaps []SnapshotMeta
 	for rows.Next() {
-		var snap Snapshot
-		if err := rows.Scan(&snap.ID, &snap.Project, &snap.Config, &snap.TakenAt, &snap.Nonce, &snap.Ciphertext, &snap.Format); err != nil {
+		var snap SnapshotMeta
+		if err := rows.Scan(&snap.ID, &snap.Project, &snap.Config, &snap.TakenAt); err != nil {
 			return nil, fmt.Errorf("read snapshot row: %w", err)
 		}
 		snaps = append(snaps, snap)
@@ -415,4 +426,16 @@ func (s *Store) ListSnapshots(project string) ([]Snapshot, error) {
 		return nil, fmt.Errorf("iterate snapshots: %w", err)
 	}
 	return snaps, nil
+}
+
+// NewestSnapshot returns the most recent snapshot across all projects and
+// configs, with its payload, or nil if the database has none. Callers that
+// only need to trial-decrypt one row use this instead of listing everything.
+func (s *Store) NewestSnapshot() (*Snapshot, error) {
+	row := s.db.QueryRow(`
+		SELECT id, project, config, taken_at, nonce, ciphertext, format
+		FROM snapshots
+		ORDER BY taken_at DESC, id DESC
+		LIMIT 1`)
+	return scanSnapshot(row)
 }

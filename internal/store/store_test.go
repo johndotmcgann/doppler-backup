@@ -69,7 +69,11 @@ func TestRotateKeyReencryptsAndUpdatesSalt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list snapshots: %v", err)
 	}
-	for _, snap := range snaps {
+	for _, meta := range snaps {
+		snap, err := st.GetSnapshot(meta.ID)
+		if err != nil {
+			t.Fatalf("get snapshot %d: %v", meta.ID, err)
+		}
 		if string(snap.Nonce) != "nonce1-r" && string(snap.Nonce) != "nonce2-r" {
 			t.Fatalf("snapshot %d not re-encrypted: nonce=%q", snap.ID, snap.Nonce)
 		}
@@ -106,7 +110,11 @@ func TestRotateKeyRollsBackOnError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list snapshots: %v", err)
 	}
-	for _, snap := range snaps {
+	for _, meta := range snaps {
+		snap, err := st.GetSnapshot(meta.ID)
+		if err != nil {
+			t.Fatalf("get snapshot %d: %v", meta.ID, err)
+		}
 		if string(snap.Nonce) != "nonce1" && string(snap.Nonce) != "nonce2" {
 			t.Fatalf("snapshot %d was modified despite rollback: nonce=%q", snap.ID, snap.Nonce)
 		}
@@ -255,8 +263,79 @@ func TestLatestSnapshotTieBrokenByNewerID(t *testing.T) {
 	if len(all) != 2 {
 		t.Fatalf("expected 2 snapshots, got %d", len(all))
 	}
-	if string(all[0].Nonce) != "n2" || string(all[1].Nonce) != "n1" {
-		t.Fatalf("expected newest-id-first ordering, got %q then %q", all[0].Nonce, all[1].Nonce)
+	if all[0].ID <= all[1].ID {
+		t.Fatalf("expected newest-id-first ordering, got ids %d then %d", all[0].ID, all[1].ID)
+	}
+	first, err := st.GetSnapshot(all[0].ID)
+	if err != nil || first == nil || string(first.Nonce) != "n2" {
+		t.Fatalf("expected the first listed row to be n2, got %+v (err %v)", first, err)
+	}
+}
+
+func TestListSnapshotsReturnsMetadataOnly(t *testing.T) {
+	st := openTestStore(t)
+
+	if err := st.SaveSnapshot("proj", "dev", 0, []byte("nonce"), []byte("ciphertext")); err != nil {
+		t.Fatalf("save snapshot: %v", err)
+	}
+
+	snaps, err := st.ListSnapshots("proj")
+	if err != nil {
+		t.Fatalf("list snapshots: %v", err)
+	}
+	if len(snaps) != 1 {
+		t.Fatalf("expected 1 snapshot, got %d", len(snaps))
+	}
+	meta := snaps[0]
+	if meta.Project != "proj" || meta.Config != "dev" {
+		t.Fatalf("unexpected metadata: %+v", meta)
+	}
+	if meta.ID == 0 {
+		t.Fatalf("expected non-zero id, got %+v", meta)
+	}
+
+	// The full payload must still be reachable via GetSnapshot; list only
+	// carries metadata.
+	full, err := st.GetSnapshot(meta.ID)
+	if err != nil {
+		t.Fatalf("get snapshot: %v", err)
+	}
+	if string(full.Nonce) != "nonce" || string(full.Ciphertext) != "ciphertext" {
+		t.Fatalf("unexpected payload: %+v", full)
+	}
+}
+
+func TestNewestSnapshot(t *testing.T) {
+	st := openTestStore(t)
+
+	none, err := st.NewestSnapshot()
+	if err != nil {
+		t.Fatalf("newest snapshot on empty db: %v", err)
+	}
+	if none != nil {
+		t.Fatalf("expected nil on an empty database, got %+v", none)
+	}
+
+	// Different project/config, same second: the higher id must win, and the
+	// payload and format must come back (LatestSnapshot("", "") would match
+	// neither row).
+	if err := st.SaveSnapshot("proj-a", "dev", 0, []byte("n1"), []byte("c1")); err != nil {
+		t.Fatalf("save first: %v", err)
+	}
+	if err := st.SaveSnapshot("proj-b", "prd", 1, []byte("n2"), []byte("c2")); err != nil {
+		t.Fatalf("save second: %v", err)
+	}
+	if _, err := st.db.Exec(`UPDATE snapshots SET taken_at = '2026-01-01 00:00:00'`); err != nil {
+		t.Fatalf("pin taken_at: %v", err)
+	}
+
+	got, err := st.NewestSnapshot()
+	if err != nil {
+		t.Fatalf("newest snapshot: %v", err)
+	}
+	if got == nil || got.Project != "proj-b" || got.Config != "prd" || got.Format != 1 ||
+		string(got.Nonce) != "n2" || string(got.Ciphertext) != "c2" {
+		t.Fatalf("expected the proj-b/prd row with its payload, got %+v", got)
 	}
 }
 
@@ -371,8 +450,12 @@ func TestOpenMigratesPreFormatColumnDatabase(t *testing.T) {
 	if len(snaps) != 1 {
 		t.Fatalf("expected 1 snapshot, got %d", len(snaps))
 	}
-	if snaps[0].Format != 0 {
-		t.Fatalf("expected legacy snapshot backfilled as format 0, got %d", snaps[0].Format)
+	legacy, err := st.GetSnapshot(snaps[0].ID)
+	if err != nil || legacy == nil {
+		t.Fatalf("get legacy snapshot: %v (%+v)", err, legacy)
+	}
+	if legacy.Format != 0 {
+		t.Fatalf("expected legacy snapshot backfilled as format 0, got %d", legacy.Format)
 	}
 }
 

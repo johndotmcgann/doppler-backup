@@ -335,14 +335,14 @@ func runBackupWithClient(client dopplerClient, dbPath, project, passphrase strin
 // from the existing salt and silently write snapshots that can never be
 // decrypted, reporting success.
 func verifyPassphraseKey(st *store.Store, key []byte) error {
-	snaps, err := st.ListSnapshots("")
+	snap, err := st.NewestSnapshot()
 	if err != nil {
 		return err
 	}
-	if len(snaps) == 0 {
+	if snap == nil {
 		return nil
 	}
-	if _, err := crypto.Decrypt(key, snaps[0].Nonce, snaps[0].Ciphertext, snapshotAADFor(snaps[0])); err != nil {
+	if _, err := crypto.Decrypt(key, snap.Nonce, snap.Ciphertext, snapshotAADFor(*snap)); err != nil {
 		return err
 	}
 	return nil
@@ -571,14 +571,8 @@ func runRotate(dbPath, oldPassphrase, newPassphrase string) error {
 	// stale ".bak-<ts>" full copy next to the database. Every snapshot shares
 	// the same passphrase-derived key, so one successful decrypt proves the
 	// passphrase is right for all of them.
-	snaps, err := st.ListSnapshots("")
-	if err != nil {
+	if err := verifyPassphraseKey(st, oldKey); err != nil {
 		return err
-	}
-	if len(snaps) > 0 {
-		if _, err := crypto.Decrypt(oldKey, snaps[0].Nonce, snaps[0].Ciphertext, snapshotAADFor(snaps[0])); err != nil {
-			return err
-		}
 	}
 
 	backupPath, err := copyFile(dbPath)
