@@ -605,6 +605,58 @@ func TestRunRestoreWithClientWrongPassphraseFails(t *testing.T) {
 	}
 }
 
+func TestRunBackupWithClientWrongPassphraseFails(t *testing.T) {
+	dbPath := setTestDB(t)
+
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	salt, params, err := st.EnsureSalt(crypto.GenerateSalt, testKDFParams)
+	if err != nil {
+		t.Fatalf("ensure salt: %v", err)
+	}
+	key, err := crypto.DeriveKey("correct-passphrase", salt, crypto.Params(params))
+	if err != nil {
+		t.Fatalf("derive key: %v", err)
+	}
+	nonce, ciphertext, err := crypto.Encrypt(key, []byte(`{"KEY":"val"}`))
+	if err != nil {
+		t.Fatalf("encrypt: %v", err)
+	}
+	if err := st.SaveSnapshot("proj", "dev", nonce, ciphertext); err != nil {
+		t.Fatalf("save snapshot: %v", err)
+	}
+	st.Close()
+
+	client := &fakeClient{
+		projects: []doppler.Project{{Name: "proj"}},
+		configsByProject: map[string][]doppler.Config{
+			"proj": {{Name: "dev"}},
+		},
+		secretsByKey: map[string]map[string]string{
+			"proj/dev": {"KEY": "val"},
+		},
+	}
+
+	if err := runBackupWithClient(client, dbPath, "", "wrong-passphrase"); err == nil {
+		t.Fatalf("expected error when backing up with the wrong passphrase")
+	}
+
+	st, err = store.Open(dbPath)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	defer st.Close()
+	snaps, err := st.ListSnapshots("")
+	if err != nil {
+		t.Fatalf("list snapshots: %v", err)
+	}
+	if len(snaps) != 1 {
+		t.Fatalf("expected the wrong-passphrase backup to write no snapshot (count unchanged at 1), got %d", len(snaps))
+	}
+}
+
 func TestRunRotateEndToEnd(t *testing.T) {
 	path := setTestDB(t)
 
@@ -874,16 +926,16 @@ func TestResolvePassphrase(t *testing.T) {
 }
 
 func TestResolveEncryptPassphrase(t *testing.T) {
-	pass, err := resolveEncryptPassphrase("explicit-long-enough", "Passphrase", "--passphrase")
+	pass, err := resolveEncryptPassphrase("explicit-long-enough", "Passphrase", "--passphrase", "Confirm passphrase")
 	if err != nil || pass != "explicit-long-enough" {
 		t.Fatalf("expected explicit flag value to win, got %q, %v", pass, err)
 	}
 
-	if _, err := resolveEncryptPassphrase("short", "Passphrase", "--passphrase"); err == nil {
+	if _, err := resolveEncryptPassphrase("short", "Passphrase", "--passphrase", ""); err == nil {
 		t.Fatalf("expected error for a too-short passphrase")
 	}
 
-	if _, err := resolveEncryptPassphrase("", "Passphrase", "--passphrase"); err == nil {
+	if _, err := resolveEncryptPassphrase("", "Passphrase", "--passphrase", "Confirm passphrase"); err == nil {
 		t.Fatalf("expected error for non-interactive stdin with no flag")
 	}
 }

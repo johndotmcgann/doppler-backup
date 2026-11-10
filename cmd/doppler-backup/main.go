@@ -158,9 +158,11 @@ func resolvePassphrase(flagValue, promptLabel, flagName string) (string, error) 
 
 // resolveEncryptPassphrase behaves like resolvePassphrase, but is used for
 // passphrases that will encrypt new data (backup), so it additionally
-// enforces minPassphraseLength on both the flag and the prompt path.
-func resolveEncryptPassphrase(flagValue, promptLabel, flagName string) (string, error) {
-	return resolveWithPrompt(flagValue, promptLabel, flagName, validatePassphraseStrength, "")
+// enforces minPassphraseLength on both the flag and the prompt path. When
+// confirmLabel is non-empty the interactive prompt asks twice, so a typo on
+// first use can't quietly become the database's passphrase.
+func resolveEncryptPassphrase(flagValue, promptLabel, flagName, confirmLabel string) (string, error) {
+	return resolveWithPrompt(flagValue, promptLabel, flagName, validatePassphraseStrength, confirmLabel)
 }
 
 // resolveNewPassphrase behaves like resolveEncryptPassphrase, except when
@@ -188,7 +190,17 @@ func newBackupCmd(dbPath *string) *cobra.Command {
 		Use:   "backup",
 		Short: "Snapshot secrets for all projects (or one, with --project) into the backup database",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			pass, err := resolveEncryptPassphrase(passphrase, "Passphrase", "--passphrase")
+			confirmLabel := ""
+			if passphrase == "" {
+				firstUse, err := isFirstUse(*dbPath)
+				if err != nil {
+					return err
+				}
+				if firstUse {
+					confirmLabel = "Confirm passphrase"
+				}
+			}
+			pass, err := resolveEncryptPassphrase(passphrase, "Passphrase", "--passphrase", confirmLabel)
 			if err != nil {
 				return err
 			}
@@ -198,6 +210,23 @@ func newBackupCmd(dbPath *string) *cobra.Command {
 	cmd.Flags().StringVar(&project, "project", "", "limit backup to a single project (default: all projects)")
 	cmd.Flags().StringVar(&passphrase, "passphrase", "", "passphrase used to encrypt secrets at rest — required (min 12 characters); prompts interactively if omitted, or pass this flag explicitly for non-interactive/cron use")
 	return cmd
+}
+
+// isFirstUse reports whether the backup database at dbPath has no KDF salt
+// yet, meaning the next backup run is choosing the database's passphrase
+// rather than verifying it. It's consulted only on the interactive prompt
+// path to decide whether to ask for the passphrase twice.
+func isFirstUse(dbPath string) (bool, error) {
+	st, err := store.Open(dbPath)
+	if err != nil {
+		return false, err
+	}
+	defer st.Close()
+	hasSalt, err := st.HasSalt()
+	if err != nil {
+		return false, err
+	}
+	return !hasSalt, nil
 }
 
 func runBackup(dbPath, project, passphrase string) error {
@@ -236,6 +265,10 @@ func runBackupWithClient(client dopplerClient, dbPath, project, passphrase strin
 	}
 	defer st.Close()
 
+	if err := verifyPassphraseKey(st, key); err != nil {
+		return err
+	}
+
 	var projects []doppler.Project
 	if project != "" {
 		projects = []doppler.Project{{Name: project}}
@@ -268,6 +301,25 @@ func runBackupWithClient(client dopplerClient, dbPath, project, passphrase strin
 	fmt.Printf("done: %d config(s) backed up, %d failed\n", snapshotted, failed)
 	if failed > 0 && snapshotted == 0 {
 		return fmt.Errorf("all backups failed")
+	}
+	return nil
+}
+
+// verifyPassphraseKey trial-decrypts the most recent snapshot, if any, to
+// confirm key was derived from the database's real passphrase. Without this,
+// a backup run under a changed or mistyped passphrase would re-derive a key
+// from the existing salt and silently write snapshots that can never be
+// decrypted, reporting success.
+func verifyPassphraseKey(st *store.Store, key []byte) error {
+	snaps, err := st.ListSnapshots("")
+	if err != nil {
+		return err
+	}
+	if len(snaps) == 0 {
+		return nil
+	}
+	if _, err := crypto.Decrypt(key, snaps[0].Nonce, snaps[0].Ciphertext); err != nil {
+		return err
 	}
 	return nil
 }
