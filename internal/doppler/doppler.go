@@ -4,14 +4,21 @@ package doppler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const pageSize = 100
+
+// commandTimeout bounds a single doppler CLI invocation so a hung process
+// (network stall, interactive login prompt, auth refresh) can't block a
+// backup/restore run forever.
+var commandTimeout = 2 * time.Minute
 
 // MinVersion is the oldest doppler CLI version this tool is developed and
 // tested against. CheckMinVersion enforces it as a floor, since the JSON
@@ -52,7 +59,10 @@ func (c *Client) run(args ...string) ([]byte, error) {
 }
 
 func runDoppler(args ...string) ([]byte, error) {
-	cmd := exec.Command("doppler", args...)
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "doppler", args...)
+	cmd.Stdin = nil
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

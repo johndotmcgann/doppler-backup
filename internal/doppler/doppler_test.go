@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestListProjectsPaginates(t *testing.T) {
@@ -231,6 +232,31 @@ func TestRunDopplerCapturesStdoutAndStderr(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "boom-stderr") {
 		t.Fatalf("expected error to include stderr content, got %v", err)
+	}
+}
+
+// TestRunDopplerTimesOut verifies a hung doppler CLI is killed rather than
+// blocking forever.
+func TestRunDopplerTimesOut(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "doppler")
+	contents := "#!/bin/sh\nexec sleep 10\n"
+	if err := os.WriteFile(script, []byte(contents), 0o755); err != nil {
+		t.Fatalf("write fixture script: %v", err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	old := commandTimeout
+	commandTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { commandTimeout = old })
+
+	start := time.Now()
+	_, err := runDoppler("hang")
+	if err == nil {
+		t.Fatalf("expected timeout error from hung command")
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("expected prompt timeout, took %v", elapsed)
 	}
 }
 
