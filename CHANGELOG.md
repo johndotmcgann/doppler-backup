@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-11-10
+
 ### Fixed
 
 - `backup` now verifies the supplied passphrase against the most recent existing snapshot before writing anything, so a changed or mistyped passphrase fails the run instead of silently storing snapshots that can never be decrypted. The interactive prompt also asks for confirmation on first use (when the database has no salt yet), so a typo can't quietly become the database's passphrase (F09).
@@ -274,6 +276,7 @@ First stable release, coinciding with the repository going public.
 - Version injection for production builds via `build.sh`.
 - README with usage instructions and MIT license.
 
+[1.1.0]: https://github.com/johndotmcgann/doppler-backup/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/johndotmcgann/doppler-backup/compare/v1.0.0...v1.0.3
 [1.0.0]: https://github.com/johndotmcgann/doppler-backup/compare/v0.10.0...v1.0.0
 [0.10.0]: https://github.com/johndotmcgann/doppler-backup/compare/v0.9.0...v0.10.0
