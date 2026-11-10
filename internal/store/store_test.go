@@ -201,6 +201,41 @@ func TestSaveAndGetSnapshot(t *testing.T) {
 	}
 }
 
+func TestLatestSnapshotTieBrokenByNewerID(t *testing.T) {
+	st := openTestStore(t)
+
+	// Two snapshots of the same config written in the same second tie on
+	// taken_at (CURRENT_TIMESTAMP has 1s resolution); the higher id must win.
+	ts := "2026-01-02 03:04:05"
+	for _, payload := range [][2]string{{"n1", "c1"}, {"n2", "c2"}} {
+		if _, err := st.db.Exec(
+			`INSERT INTO snapshots (project, config, taken_at, nonce, ciphertext) VALUES (?, ?, ?, ?, ?)`,
+			"proj", "dev", ts, payload[0], payload[1],
+		); err != nil {
+			t.Fatalf("insert snapshot: %v", err)
+		}
+	}
+
+	latest, err := st.LatestSnapshot("proj", "dev")
+	if err != nil {
+		t.Fatalf("latest snapshot: %v", err)
+	}
+	if latest == nil || string(latest.Nonce) != "n2" {
+		t.Fatalf("expected higher-id snapshot to win the tie, got %+v", latest)
+	}
+
+	all, err := st.ListSnapshots("proj")
+	if err != nil {
+		t.Fatalf("list snapshots: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("expected 2 snapshots, got %d", len(all))
+	}
+	if string(all[0].Nonce) != "n2" || string(all[1].Nonce) != "n1" {
+		t.Fatalf("expected newest-id-first ordering, got %q then %q", all[0].Nonce, all[1].Nonce)
+	}
+}
+
 func TestListSnapshotsFiltersByProject(t *testing.T) {
 	st := openTestStore(t)
 
