@@ -768,6 +768,46 @@ func TestRunRotateEndToEnd(t *testing.T) {
 	}
 }
 
+// TestRunRotateWrongPassphraseLeavesNoBackup verifies F16: a wrong
+// --old-passphrase must fail before the database is copied, so no stale
+// ".bak-<ts>" full copy is left next to it.
+func TestRunRotateWrongPassphraseLeavesNoBackup(t *testing.T) {
+	path := setTestDB(t)
+
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	salt, params, err := st.EnsureSalt(crypto.GenerateSalt, testKDFParams)
+	if err != nil {
+		t.Fatalf("ensure salt: %v", err)
+	}
+	key, err := crypto.DeriveKey("correct-passphrase", salt, crypto.Params(params))
+	if err != nil {
+		t.Fatalf("derive key: %v", err)
+	}
+	nonce, ciphertext, err := crypto.Encrypt(key, []byte(`{"KEY":"val"}`), snapshotAAD("proj", "dev"))
+	if err != nil {
+		t.Fatalf("encrypt: %v", err)
+	}
+	if err := st.SaveSnapshot("proj", "dev", snapshotFormatAAD, nonce, ciphertext); err != nil {
+		t.Fatalf("save snapshot: %v", err)
+	}
+	st.Close()
+
+	if err := runRotate(path, "wrong-passphrase", "new-passphrase"); err == nil {
+		t.Fatalf("expected runRotate to fail with the wrong old passphrase")
+	}
+
+	leftovers, err := filepath.Glob(path + ".bak-*")
+	if err != nil {
+		t.Fatalf("glob backup files: %v", err)
+	}
+	if len(leftovers) != 0 {
+		t.Fatalf("expected no backup file after a wrong-passphrase failure, found %v", leftovers)
+	}
+}
+
 func TestCopyFileCreatesRestrictedBackup(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "source.db")
