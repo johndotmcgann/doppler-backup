@@ -56,8 +56,11 @@ func DeriveKey(passphrase string, salt []byte, params Params) ([]byte, error) {
 }
 
 // Encrypt seals plaintext with AES-256-GCM under key, returning a fresh
-// random nonce alongside the ciphertext.
-func Encrypt(key, plaintext []byte) (nonce, ciphertext []byte, err error) {
+// random nonce alongside the ciphertext. aad is additional authenticated data
+// bound into the tag, so the ciphertext only decrypts against the same aad
+// (for example its source project/config); pass nil for legacy snapshots that
+// predate AAD binding.
+func Encrypt(key, plaintext, aad []byte) (nonce, ciphertext []byte, err error) {
 	gcm, err := newGCM(key)
 	if err != nil {
 		return nil, nil, err
@@ -66,19 +69,21 @@ func Encrypt(key, plaintext []byte) (nonce, ciphertext []byte, err error) {
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, nil, fmt.Errorf("generate nonce: %w", err)
 	}
-	ciphertext = gcm.Seal(nil, nonce, plaintext, nil)
+	ciphertext = gcm.Seal(nil, nonce, plaintext, aad)
 	return nonce, ciphertext, nil
 }
 
-// Decrypt opens ciphertext with AES-256-GCM under key and nonce. A non-nil
-// error means either the passphrase is wrong or the data is corrupted -
-// GCM's authentication tag makes those the only two possibilities.
-func Decrypt(key, nonce, ciphertext []byte) ([]byte, error) {
+// Decrypt opens ciphertext with AES-256-GCM under key and nonce. It must be
+// passed the same aad the plaintext was sealed with; a mismatch fails
+// authentication just like a wrong key. A non-nil error means either the
+// passphrase is wrong, the aad doesn't match, or the data is corrupted -
+// GCM's authentication tag makes those the only possibilities.
+func Decrypt(key, nonce, ciphertext, aad []byte) ([]byte, error) {
 	gcm, err := newGCM(key)
 	if err != nil {
 		return nil, err
 	}
-	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
+	plaintext, err := gcm.Open(nil, nonce, ciphertext, aad)
 	if err != nil {
 		return nil, fmt.Errorf("incorrect passphrase or corrupted snapshot")
 	}

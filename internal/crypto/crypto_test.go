@@ -69,12 +69,12 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 	}
 	plaintext := []byte(`{"SECRET":"value"}`)
 
-	nonce, ciphertext, err := Encrypt(key, plaintext)
+	nonce, ciphertext, err := Encrypt(key, plaintext, nil)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
 
-	got, err := Decrypt(key, nonce, ciphertext)
+	got, err := Decrypt(key, nonce, ciphertext, nil)
 	if err != nil {
 		t.Fatalf("decrypt: %v", err)
 	}
@@ -89,11 +89,11 @@ func TestEncryptNoncesAreUnique(t *testing.T) {
 		t.Fatalf("derive key: %v", err)
 	}
 
-	nonce1, _, err := Encrypt(key, []byte("plaintext"))
+	nonce1, _, err := Encrypt(key, []byte("plaintext"), nil)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
-	nonce2, _, err := Encrypt(key, []byte("plaintext"))
+	nonce2, _, err := Encrypt(key, []byte("plaintext"), nil)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
@@ -112,11 +112,11 @@ func TestDecryptWrongKeyFails(t *testing.T) {
 		t.Fatalf("derive key: %v", err)
 	}
 
-	nonce, ciphertext, err := Encrypt(key1, []byte("plaintext"))
+	nonce, ciphertext, err := Encrypt(key1, []byte("plaintext"), nil)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
-	if _, err := Decrypt(key2, nonce, ciphertext); err == nil {
+	if _, err := Decrypt(key2, nonce, ciphertext, nil); err == nil {
 		t.Fatalf("expected decrypt with wrong key to fail")
 	}
 }
@@ -126,14 +126,14 @@ func TestDecryptTamperedCiphertextFails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("derive key: %v", err)
 	}
-	nonce, ciphertext, err := Encrypt(key, []byte("plaintext"))
+	nonce, ciphertext, err := Encrypt(key, []byte("plaintext"), nil)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
 	tampered := append([]byte(nil), ciphertext...)
 	tampered[0] ^= 0xFF
 
-	if _, err := Decrypt(key, nonce, tampered); err == nil {
+	if _, err := Decrypt(key, nonce, tampered, nil); err == nil {
 		t.Fatalf("expected decrypt with tampered ciphertext to fail")
 	}
 }
@@ -143,15 +143,38 @@ func TestDecryptTamperedNonceFails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("derive key: %v", err)
 	}
-	nonce, ciphertext, err := Encrypt(key, []byte("plaintext"))
+	nonce, ciphertext, err := Encrypt(key, []byte("plaintext"), nil)
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
 	tampered := append([]byte(nil), nonce...)
 	tampered[0] ^= 0xFF
 
-	if _, err := Decrypt(key, tampered, ciphertext); err == nil {
+	if _, err := Decrypt(key, tampered, ciphertext, nil); err == nil {
 		t.Fatalf("expected decrypt with tampered nonce to fail")
+	}
+}
+
+func TestEncryptBindAAD(t *testing.T) {
+	key, err := DeriveKey("passphrase", []byte("0123456789abcdef"), testParams)
+	if err != nil {
+		t.Fatalf("derive key: %v", err)
+	}
+	aad := []byte("proj\x00dev")
+
+	nonce, ciphertext, err := Encrypt(key, []byte("plaintext"), aad)
+	if err != nil {
+		t.Fatalf("encrypt: %v", err)
+	}
+
+	if _, err := Decrypt(key, nonce, ciphertext, aad); err != nil {
+		t.Fatalf("expected decrypt with the correct aad to succeed: %v", err)
+	}
+	if _, err := Decrypt(key, nonce, ciphertext, []byte("proj\x00prd")); err == nil {
+		t.Fatalf("expected decrypt with a different aad to fail")
+	}
+	if _, err := Decrypt(key, nonce, ciphertext, nil); err == nil {
+		t.Fatalf("expected decrypt with nil aad to fail")
 	}
 }
 
@@ -212,10 +235,10 @@ func TestDefaultParamsStrongerThanScryptInteractiveDefault(t *testing.T) {
 func TestInvalidKeyLengthErrors(t *testing.T) {
 	badKey := []byte("too-short")
 
-	if _, _, err := Encrypt(badKey, []byte("plaintext")); err == nil {
+	if _, _, err := Encrypt(badKey, []byte("plaintext"), nil); err == nil {
 		t.Fatalf("expected encrypt with invalid key length to error")
 	}
-	if _, err := Decrypt(badKey, make([]byte, nonceLen), []byte("ciphertext")); err == nil {
+	if _, err := Decrypt(badKey, make([]byte, nonceLen), []byte("ciphertext"), nil); err == nil {
 		t.Fatalf("expected decrypt with invalid key length to error")
 	}
 }

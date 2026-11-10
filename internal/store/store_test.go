@@ -30,10 +30,10 @@ func TestRotateKeyReencryptsAndUpdatesSalt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ensure salt: %v", err)
 	}
-	if err := st.SaveSnapshot("proj", "dev", []byte("nonce1"), []byte("cipher1")); err != nil {
+	if err := st.SaveSnapshot("proj", "dev", 0, []byte("nonce1"), []byte("cipher1")); err != nil {
 		t.Fatalf("save snapshot 1: %v", err)
 	}
-	if err := st.SaveSnapshot("proj", "prd", []byte("nonce2"), []byte("cipher2")); err != nil {
+	if err := st.SaveSnapshot("proj", "prd", 0, []byte("nonce2"), []byte("cipher2")); err != nil {
 		t.Fatalf("save snapshot 2: %v", err)
 	}
 
@@ -82,10 +82,10 @@ func TestRotateKeyRollsBackOnError(t *testing.T) {
 	if _, _, err := st.EnsureSalt(func() ([]byte, error) { return []byte("old-salt-0123456"), nil }, testKDFParams); err != nil {
 		t.Fatalf("ensure salt: %v", err)
 	}
-	if err := st.SaveSnapshot("proj", "dev", []byte("nonce1"), []byte("cipher1")); err != nil {
+	if err := st.SaveSnapshot("proj", "dev", 0, []byte("nonce1"), []byte("cipher1")); err != nil {
 		t.Fatalf("save snapshot 1: %v", err)
 	}
-	if err := st.SaveSnapshot("proj", "prd", []byte("nonce2"), []byte("cipher2")); err != nil {
+	if err := st.SaveSnapshot("proj", "prd", 0, []byte("nonce2"), []byte("cipher2")); err != nil {
 		t.Fatalf("save snapshot 2: %v", err)
 	}
 
@@ -198,7 +198,7 @@ func TestLatestSnapshotReturnsNilWhenMissing(t *testing.T) {
 func TestSaveAndGetSnapshot(t *testing.T) {
 	st := openTestStore(t)
 
-	if err := st.SaveSnapshot("proj", "dev", []byte("nonce1"), []byte("cipher1")); err != nil {
+	if err := st.SaveSnapshot("proj", "dev", 0, []byte("nonce1"), []byte("cipher1")); err != nil {
 		t.Fatalf("save snapshot: %v", err)
 	}
 
@@ -263,10 +263,10 @@ func TestLatestSnapshotTieBrokenByNewerID(t *testing.T) {
 func TestListSnapshotsFiltersByProject(t *testing.T) {
 	st := openTestStore(t)
 
-	if err := st.SaveSnapshot("proj-a", "dev", []byte("n1"), []byte("c1")); err != nil {
+	if err := st.SaveSnapshot("proj-a", "dev", 0, []byte("n1"), []byte("c1")); err != nil {
 		t.Fatalf("save snapshot: %v", err)
 	}
-	if err := st.SaveSnapshot("proj-b", "dev", []byte("n2"), []byte("c2")); err != nil {
+	if err := st.SaveSnapshot("proj-b", "dev", 0, []byte("n2"), []byte("c2")); err != nil {
 		t.Fatalf("save snapshot: %v", err)
 	}
 
@@ -331,6 +331,51 @@ func TestOpenMigratesPreKDFParamsDatabase(t *testing.T) {
 	}
 }
 
+// TestOpenMigratesPreFormatColumnDatabase simulates a database whose
+// snapshots table predates the format column, and asserts those existing rows
+// are backfilled as format 0 (the legacy unbound format) so they still decrypt.
+func TestOpenMigratesPreFormatColumnDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old-format.db")
+
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open raw db: %v", err)
+	}
+	if _, err := raw.Exec(`
+		CREATE TABLE snapshots (
+			id         INTEGER PRIMARY KEY AUTOINCREMENT,
+			project    TEXT NOT NULL,
+			config     TEXT NOT NULL,
+			taken_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			nonce      BLOB NOT NULL,
+			ciphertext BLOB NOT NULL
+		);
+		INSERT INTO snapshots (project, config, nonce, ciphertext) VALUES ('proj', 'dev', 'n1', 'c1');
+	`); err != nil {
+		t.Fatalf("seed legacy schema: %v", err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatalf("close raw db: %v", err)
+	}
+
+	st, err := Open(path)
+	if err != nil {
+		t.Fatalf("open store on legacy schema: %v", err)
+	}
+	defer st.Close()
+
+	snaps, err := st.ListSnapshots("")
+	if err != nil {
+		t.Fatalf("list snapshots: %v", err)
+	}
+	if len(snaps) != 1 {
+		t.Fatalf("expected 1 snapshot, got %d", len(snaps))
+	}
+	if snaps[0].Format != 0 {
+		t.Fatalf("expected legacy snapshot backfilled as format 0, got %d", snaps[0].Format)
+	}
+}
+
 // TestOpenNeverCreatesFileUnderLoosePermissions guards against the file
 // being briefly created under the process umask (e.g. world-readable)
 // before being locked down to 0600 — Open must create it at 0600 from the
@@ -381,7 +426,7 @@ func TestOpenPathWithQueryAndFragment(t *testing.T) {
 	}
 	defer st.Close()
 
-	if err := st.SaveSnapshot("proj", "dev", []byte("n"), []byte("c")); err != nil {
+	if err := st.SaveSnapshot("proj", "dev", 0, []byte("n"), []byte("c")); err != nil {
 		t.Fatalf("save snapshot: %v", err)
 	}
 	got, err := st.LatestSnapshot("proj", "dev")
@@ -417,7 +462,7 @@ func TestOpenRelativePath(t *testing.T) {
 	}
 	defer st.Close()
 
-	if err := st.SaveSnapshot("proj", "dev", []byte("n"), []byte("c")); err != nil {
+	if err := st.SaveSnapshot("proj", "dev", 0, []byte("n"), []byte("c")); err != nil {
 		t.Fatalf("save snapshot: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "rel.db")); err != nil {
@@ -468,7 +513,7 @@ func TestConcurrentWriteWaitsForLock(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- second.SaveSnapshot("proj", "prd", []byte("n2"), []byte("c2"))
+		done <- second.SaveSnapshot("proj", "prd", 0, []byte("n2"), []byte("c2"))
 	}()
 
 	select {
