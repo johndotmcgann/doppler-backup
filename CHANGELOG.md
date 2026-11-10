@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `backup` now verifies the supplied passphrase against the most recent existing snapshot before writing anything, so a changed or mistyped passphrase fails the run instead of silently storing snapshots that can never be decrypted. The interactive prompt also asks for confirmation on first use (when the database has no salt yet), so a typo can't quietly become the database's passphrase (F09).
+- Snapshots written in the same second are ordered consistently: snapshot queries tie-break on `id`, so restore and `list` always pick the newest snapshot rather than an arbitrary older one (F10).
+- The `doppler` CLI is invoked with a 2-minute per-call timeout, so a hung process (network stall, interactive login prompt, auth refresh) can no longer block a backup or restore run forever (F11).
+- `restore` prints a warning to stderr when `/dev/shm` is unusable and decrypted secrets are written to the OS temp dir instead (F12).
+- `list` no longer loads every snapshot's encrypted payload into memory: `ListSnapshots` returns metadata only, and a new `Store.NewestSnapshot` gives the passphrase checks the one row they need (F14).
+- Snapshot ciphertexts are bound to their project/config through AES-GCM additional authenticated data, so a row swapped between configs in the database no longer decrypts and uploads the wrong secrets on restore. A new `snapshots.format` column tags new rows as AAD-bound; existing rows keep decrypting under the legacy unbound format and are not upgraded by `rotate` (F15).
+- `rotate` no longer leaves a stale `.bak-<ts>` copy of the database beside it when given a wrong `--old-passphrase`: it trial-decrypts one snapshot before copying (F16).
+- `store.Open` builds the SQLite DSN as a `file:` URI, so a `--db` path containing `?` or `#` opens the same file that was pre-created and chmod'd instead of being truncated at those characters (F17).
+
 ## [1.0.3] - 2026-10-06
 
 ### Fixed
