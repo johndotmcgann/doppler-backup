@@ -460,6 +460,34 @@ func TestCreatePlaintextTempFallsBackToDefaultDir(t *testing.T) {
 	}
 }
 
+// TestCreatePlaintextTempWarnsOnFallback asserts the fallback branch prints a
+// warning to stderr so the user knows decrypted secrets landed on real disk.
+func TestCreatePlaintextTempWarnsOnFallback(t *testing.T) {
+	defaultDir := t.TempDir()
+	t.Setenv("TMPDIR", defaultDir)
+
+	unusable := filepath.Join(t.TempDir(), "does-not-exist")
+
+	var out string
+	var f *os.File
+	var err error
+	out = captureStderr(t, func() {
+		f, err = createPlaintextTemp(unusable)
+	})
+	if err != nil {
+		t.Fatalf("expected fallback to succeed, got: %v", err)
+	}
+	defer os.Remove(f.Name())
+	f.Close()
+
+	if out == "" {
+		t.Fatalf("expected a warning on stderr when falling back to the OS temp dir")
+	}
+	if !strings.Contains(out, "writing decrypted secrets to") {
+		t.Fatalf("expected warning to mention writing decrypted secrets, got %q", out)
+	}
+}
+
 // TestCreatePlaintextTempErrorsWhenFallbackAlsoFails asserts the fallback is
 // a single retry, not a loop: if the OS default temp dir is unusable too, the
 // error surfaces to the caller.

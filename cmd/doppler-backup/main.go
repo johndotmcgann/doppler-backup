@@ -337,6 +337,7 @@ func plaintextTempDir() string {
 func createPlaintextTemp(dir string) (*os.File, error) {
 	f, err := os.CreateTemp(dir, "doppler-backup-*.json")
 	if err != nil && dir != "" {
+		fmt.Fprintf(os.Stderr, "warning: /dev/shm unusable (%v); writing decrypted secrets to %s\n", err, os.TempDir())
 		return os.CreateTemp("", "doppler-backup-*.json")
 	}
 	return f, err
