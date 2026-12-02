@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Regression tests for rotating legacy (pre-AAD, format 0) snapshots and for treating a missing database as first use (F29).
+
 ## [1.1.0] - 2026-11-10
 
 ### Fixed
