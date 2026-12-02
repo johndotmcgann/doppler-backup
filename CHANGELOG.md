@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `rotate` now begins its transaction with `BEGIN IMMEDIATE`, so it waits for a concurrently writing connection instead of failing immediately with `SQLITE_BUSY` on the read-to-write upgrade (F23).
+
 ## [1.1.0] - 2026-11-10
 
 ### Fixed

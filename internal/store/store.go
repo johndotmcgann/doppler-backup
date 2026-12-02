@@ -75,18 +75,27 @@ func Open(path string) (*Store, error) {
 
 	// busy_timeout makes a writer contending for the lock wait for the
 	// current holder instead of failing immediately. Applied per-connection
-	// by the driver, so every connection in the pool gets it. The DSN is
-	// built as a file: URI so a path containing '?' or '#' is passed through
-	// (percent-encoded) rather than being parsed by the driver as a query or
-	// fragment, which would open a different file from the one pre-created
-	// and chmod'd above. The path is made absolute first since the parser
-	// treats a relative file:// path as an (invalid) authority.
+	// by the driver, so every connection in the pool gets it.
+	//
+	// _txlock=immediate makes explicit transactions take their write lock
+	// when they begin rather than on first write. A deferred transaction
+	// that reads and then writes can hit SQLITE_BUSY on the read-to-write
+	// upgrade without consulting busy_timeout (SQLite skips the handler
+	// there to avoid deadlock), which would make RotateKey fail immediately
+	// if another connection is writing. BEGIN IMMEDIATE waits instead.
+	//
+	// The DSN is built as a file: URI so a path containing '?' or '#' is
+	// passed through (percent-encoded) rather than being parsed by the
+	// driver as a query or fragment, which would open a different file from
+	// the one pre-created and chmod'd above. The path is made absolute first
+	// since the parser treats a relative file:// path as an (invalid)
+	// authority.
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, fmt.Errorf("resolve database path: %w", err)
 	}
 	uri := &url.URL{Scheme: "file", Path: abs}
-	uri.RawQuery = fmt.Sprintf("_pragma=busy_timeout(%d)", busyTimeoutMS)
+	uri.RawQuery = fmt.Sprintf("_txlock=immediate&_pragma=busy_timeout(%d)", busyTimeoutMS)
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
