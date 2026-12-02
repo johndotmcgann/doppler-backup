@@ -369,6 +369,29 @@ func TestListSnapshotsFiltersByProject(t *testing.T) {
 	}
 }
 
+func TestColumnExists(t *testing.T) {
+	st := openTestStore(t)
+
+	for _, tc := range []struct {
+		table, column string
+		want          bool
+	}{
+		{"meta", "kdf_salt", true},
+		{"meta", "kdf_n", true},
+		{"meta", "does_not_exist", false},
+		{"snapshots", "format", true},
+		{"snapshots", "does_not_exist", false},
+	} {
+		got, err := st.columnExists(tc.table, tc.column)
+		if err != nil {
+			t.Fatalf("columnExists(%q, %q): %v", tc.table, tc.column, err)
+		}
+		if got != tc.want {
+			t.Fatalf("columnExists(%q, %q) = %v, want %v", tc.table, tc.column, got, tc.want)
+		}
+	}
+}
+
 func TestOpenMigratesPreKDFParamsDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old-schema.db")
 

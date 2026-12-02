@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Consolidated the duplicate `PRAGMA table_info` schema-inspection loops in `internal/store` into a shared `columnExists` helper, so future column migrations don't copy the same scan (F27).
+
 ## [1.1.0] - 2026-11-10
 
 ### Fixed

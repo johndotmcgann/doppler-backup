@@ -139,35 +139,44 @@ func (s *Store) migrate() error {
 	return s.addMissingSnapshotFormatColumn()
 }
 
-func (s *Store) addMissingKDFColumns() error {
-	rows, err := s.db.Query(`PRAGMA table_info(meta)`)
+// columnExists reports whether table has a column named name. The table and
+// name are compile-time constants at every call site, so interpolating them
+// into the PRAGMA (which cannot be parameterized) is safe.
+func (s *Store) columnExists(table, name string) (bool, error) {
+	rows, err := s.db.Query(fmt.Sprintf(`PRAGMA table_info(%s)`, table))
 	if err != nil {
-		return fmt.Errorf("inspect meta schema: %w", err)
+		return false, fmt.Errorf("inspect %s schema: %w", table, err)
 	}
-	have := map[string]bool{}
+	defer rows.Close()
 	for rows.Next() {
 		var cid int
-		var name, ctype string
+		var colName, ctype string
 		var notNull, pk int
 		var dflt sql.NullString
-		if err := rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
-			rows.Close()
-			return fmt.Errorf("read meta schema: %w", err)
+		if err := rows.Scan(&cid, &colName, &ctype, &notNull, &dflt, &pk); err != nil {
+			return false, fmt.Errorf("read %s schema: %w", table, err)
 		}
-		have[name] = true
+		if colName == name {
+			return true, nil
+		}
 	}
 	if err := rows.Err(); err != nil {
-		rows.Close()
-		return fmt.Errorf("iterate meta schema: %w", err)
+		return false, fmt.Errorf("iterate %s schema: %w", table, err)
 	}
-	rows.Close()
+	return false, nil
+}
 
+func (s *Store) addMissingKDFColumns() error {
 	for _, col := range []struct{ name, ddl string }{
 		{"kdf_n", fmt.Sprintf(`ALTER TABLE meta ADD COLUMN kdf_n INTEGER NOT NULL DEFAULT %d`, legacyScryptN)},
 		{"kdf_r", fmt.Sprintf(`ALTER TABLE meta ADD COLUMN kdf_r INTEGER NOT NULL DEFAULT %d`, legacyScryptR)},
 		{"kdf_p", fmt.Sprintf(`ALTER TABLE meta ADD COLUMN kdf_p INTEGER NOT NULL DEFAULT %d`, legacyScryptP)},
 	} {
-		if have[col.name] {
+		have, err := s.columnExists("meta", col.name)
+		if err != nil {
+			return err
+		}
+		if have {
 			continue
 		}
 		if _, err := s.db.Exec(col.ddl); err != nil {
@@ -182,29 +191,10 @@ func (s *Store) addMissingKDFColumns() error {
 // — which were written before AAD binding — are tagged as the legacy
 // unbound format, so decryption still passes nil associated data for them.
 func (s *Store) addMissingSnapshotFormatColumn() error {
-	rows, err := s.db.Query(`PRAGMA table_info(snapshots)`)
+	have, err := s.columnExists("snapshots", "format")
 	if err != nil {
-		return fmt.Errorf("inspect snapshots schema: %w", err)
+		return err
 	}
-	have := false
-	for rows.Next() {
-		var cid int
-		var name, ctype string
-		var notNull, pk int
-		var dflt sql.NullString
-		if err := rows.Scan(&cid, &name, &ctype, &notNull, &dflt, &pk); err != nil {
-			rows.Close()
-			return fmt.Errorf("read snapshots schema: %w", err)
-		}
-		if name == "format" {
-			have = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return fmt.Errorf("iterate snapshots schema: %w", err)
-	}
-	rows.Close()
 	if have {
 		return nil
 	}
