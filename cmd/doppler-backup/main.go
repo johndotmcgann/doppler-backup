@@ -590,13 +590,16 @@ func runRotate(dbPath, oldPassphrase, newPassphrase string) error {
 		return err
 	}
 
-	n, err := st.RotateKey(newSalt, store.KDFParams(newParams), func(snap store.Snapshot) (nonce, ciphertext []byte, err error) {
-		aad := snapshotAADFor(snap)
-		plaintext, err := crypto.Decrypt(oldKey, snap.Nonce, snap.Ciphertext, aad)
+	n, err := st.RotateKey(newSalt, store.KDFParams(newParams), func(snap store.Snapshot) (nonce, ciphertext []byte, format int, err error) {
+		plaintext, err := crypto.Decrypt(oldKey, snap.Nonce, snap.Ciphertext, snapshotAADFor(snap))
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, 0, err
 		}
-		return crypto.Encrypt(newKey, plaintext, aad)
+		nonce, ciphertext, err = crypto.Encrypt(newKey, plaintext, snapshotAAD(snap.Project, snap.Config))
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		return nonce, ciphertext, snapshotFormatAAD, nil
 	})
 	if err != nil {
 		return err

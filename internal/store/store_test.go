@@ -38,11 +38,11 @@ func TestRotateKeyReencryptsAndUpdatesSalt(t *testing.T) {
 	}
 
 	newSalt := []byte("new-salt-0123456")
-	n, err := st.RotateKey(newSalt, testKDFParams, func(snap Snapshot) ([]byte, []byte, error) {
+	n, err := st.RotateKey(newSalt, testKDFParams, func(snap Snapshot) ([]byte, []byte, int, error) {
 		if string(snap.Nonce) != "nonce1" && string(snap.Nonce) != "nonce2" {
 			t.Fatalf("unexpected snapshot passed to reencrypt: %+v", snap)
 		}
-		return append(snap.Nonce, '-', 'r'), append(snap.Ciphertext, '-', 'r'), nil
+		return append(snap.Nonce, '-', 'r'), append(snap.Ciphertext, '-', 'r'), 1, nil
 	})
 	if err != nil {
 		t.Fatalf("rotate key: %v", err)
@@ -77,6 +77,9 @@ func TestRotateKeyReencryptsAndUpdatesSalt(t *testing.T) {
 		if string(snap.Nonce) != "nonce1-r" && string(snap.Nonce) != "nonce2-r" {
 			t.Fatalf("snapshot %d not re-encrypted: nonce=%q", snap.ID, snap.Nonce)
 		}
+		if snap.Format != 1 {
+			t.Fatalf("snapshot %d format not updated: got %d, want 1", snap.ID, snap.Format)
+		}
 	}
 }
 
@@ -95,12 +98,12 @@ func TestRotateKeyRollsBackOnError(t *testing.T) {
 
 	calls := 0
 	wantErr := errors.New("boom")
-	_, err := st.RotateKey([]byte("new-salt-0123456"), testKDFParams, func(snap Snapshot) ([]byte, []byte, error) {
+	_, err := st.RotateKey([]byte("new-salt-0123456"), testKDFParams, func(snap Snapshot) ([]byte, []byte, int, error) {
 		calls++
 		if calls == 2 {
-			return nil, nil, wantErr
+			return nil, nil, 0, wantErr
 		}
-		return append(snap.Nonce, '-', 'r'), append(snap.Ciphertext, '-', 'r'), nil
+		return append(snap.Nonce, '-', 'r'), append(snap.Ciphertext, '-', 'r'), 1, nil
 	})
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("expected wrapped %v, got %v", wantErr, err)

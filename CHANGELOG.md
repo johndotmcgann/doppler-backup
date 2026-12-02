@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `rotate` now re-encrypts pre-1.1.0 (format 0) snapshots with project/config associated data and upgrades their format flag, so the F15 binding protection also applies to legacy rows instead of leaving them unbound (F25).
+
 ## [1.1.0] - 2026-11-10
 
 ### Fixed
