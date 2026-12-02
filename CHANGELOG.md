@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `restore`'s cleanup handler now also traps `SIGHUP`, so a dropped SSH session or closed terminal no longer leaves decrypted secrets in the temp directory until reboot (F26).
+
 ## [1.1.0] - 2026-11-10
 
 ### Fixed

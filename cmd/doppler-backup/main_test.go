@@ -296,13 +296,14 @@ func TestRunRestoreWithClientLatestSnapshot(t *testing.T) {
 	}
 }
 
-// TestRestoreCleansUpTempFileOnSignal verifies the SIGINT handler installed
+// TestRestoreCleansUpTempFileOnSignal verifies the signal handler installed
 // around restore's plaintext temp file: it re-execs this test binary as a
 // child process that restores a snapshot via a client whose UploadSecrets
-// deliberately stalls, sends SIGINT mid-upload, and asserts the temp file
-// is gone once the child exits. This exercises the actual cleanup path
-// (main.go's signal.Notify/os.Exit), which a plain unit test can't reach
-// since it requires killing a real process.
+// deliberately stalls, sends a termination signal mid-upload, and asserts
+// the temp file is gone once the child exits. This exercises the actual
+// cleanup path (main.go's signal.Notify/os.Exit), which a plain unit test
+// can't reach since it requires killing a real process. SIGHUP is included
+// because a dropped SSH session must not leave decrypted secrets behind.
 //
 // The child reports the temp file's path over a pipe (inherited as fd 3)
 // the instant it's created, rather than the parent polling a file on a
@@ -315,6 +316,21 @@ func TestRestoreCleansUpTempFileOnSignal(t *testing.T) {
 		return
 	}
 
+	signals := []struct {
+		name string
+		sig  syscall.Signal
+	}{
+		{"SIGINT", syscall.SIGINT},
+		{"SIGHUP", syscall.SIGHUP},
+	}
+	for _, tc := range signals {
+		t.Run(tc.name, func(t *testing.T) {
+			testRestoreCleansUpTempFileOnSignal(t, tc.sig)
+		})
+	}
+}
+
+func testRestoreCleansUpTempFileOnSignal(t *testing.T, sig syscall.Signal) {
 	sigDBPath := filepath.Join(t.TempDir(), "sig.db")
 
 	r, w, err := os.Pipe()
@@ -364,13 +380,13 @@ func TestRestoreCleansUpTempFileOnSignal(t *testing.T) {
 		t.Fatalf("expected temp file to exist before signal: %v", err)
 	}
 
-	if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
+	if err := cmd.Process.Signal(sig); err != nil {
 		t.Fatalf("signal child: %v", err)
 	}
 	_ = cmd.Wait()
 
 	if _, err := os.Stat(tempPath); !os.IsNotExist(err) {
-		t.Fatalf("expected temp file %q to be removed after SIGINT, stat err: %v", tempPath, err)
+		t.Fatalf("expected temp file %q to be removed after %v, stat err: %v", tempPath, sig, err)
 	}
 }
 

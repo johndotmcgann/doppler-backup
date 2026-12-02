@@ -454,11 +454,13 @@ func runRestoreWithClient(client dopplerClient, dbPath, project, config, passphr
 	}
 	defer removePlaintext(tmp.Name())
 
-	// Best-effort cleanup on SIGINT/SIGTERM: deferred cleanup above doesn't
-	// run if the process is killed mid-restore, leaving decrypted secrets
-	// on disk. This narrows that window but can't catch SIGKILL.
+	// Best-effort cleanup on common termination signals (SIGINT/SIGTERM from
+	// Ctrl-C or service managers, SIGHUP from a dropped SSH session): deferred
+	// cleanup above doesn't run if the process is killed mid-restore, leaving
+	// decrypted secrets on disk. This narrows that window but can't catch
+	// SIGKILL.
 	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	done := make(chan struct{})
 	go func() {
 		select {
