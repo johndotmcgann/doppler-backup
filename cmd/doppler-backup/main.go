@@ -289,7 +289,7 @@ func runBackupWithClient(client dopplerClient, dbPath, project, passphrase strin
 	}
 	defer st.Close()
 
-	if err := verifyPassphraseKey(st, key); err != nil {
+	if err := verifyPassphraseKey(st, key, dbPath); err != nil {
 		return err
 	}
 
@@ -334,7 +334,13 @@ func runBackupWithClient(client dopplerClient, dbPath, project, passphrase strin
 // a backup run under a changed or mistyped passphrase would re-derive a key
 // from the existing salt and silently write snapshots that can never be
 // decrypted, reporting success.
-func verifyPassphraseKey(st *store.Store, key []byte) error {
+//
+// A decrypt failure means either the passphrase is wrong for this database or
+// the newest snapshot row is corrupt; both look identical to GCM, so the
+// caller gets an actionable error. If the newest row is corrupt, restore the
+// database from a .bak-* copy (rotate creates these) or remove the corrupted
+// snapshot so backups can proceed.
+func verifyPassphraseKey(st *store.Store, key []byte, dbPath string) error {
 	snap, err := st.NewestSnapshot()
 	if err != nil {
 		return err
@@ -343,7 +349,7 @@ func verifyPassphraseKey(st *store.Store, key []byte) error {
 		return nil
 	}
 	if _, err := crypto.Decrypt(key, snap.Nonce, snap.Ciphertext, snapshotAADFor(*snap)); err != nil {
-		return err
+		return fmt.Errorf("passphrase does not match database %s, or newest snapshot is corrupt (restore from a .bak-* copy): %w", dbPath, err)
 	}
 	return nil
 }
@@ -571,7 +577,7 @@ func runRotate(dbPath, oldPassphrase, newPassphrase string) error {
 	// stale ".bak-<ts>" full copy next to the database. Every snapshot shares
 	// the same passphrase-derived key, so one successful decrypt proves the
 	// passphrase is right for all of them.
-	if err := verifyPassphraseKey(st, oldKey); err != nil {
+	if err := verifyPassphraseKey(st, oldKey, dbPath); err != nil {
 		return err
 	}
 

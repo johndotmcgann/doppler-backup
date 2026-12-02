@@ -601,8 +601,12 @@ func TestRunRestoreWithClientWrongPassphraseFails(t *testing.T) {
 	st.Close()
 
 	client := &fakeClient{}
-	if err := runRestoreWithClient(client, dbPath, "proj", "dev", "wrong-passphrase", 0); err == nil {
+	err = runRestoreWithClient(client, dbPath, "proj", "dev", "wrong-passphrase", 0)
+	if err == nil {
 		t.Fatalf("expected error when restoring with the wrong passphrase")
+	}
+	if !strings.Contains(err.Error(), "incorrect passphrase or corrupted snapshot") {
+		t.Fatalf("expected decrypt error, got %v", err)
 	}
 }
 
@@ -640,8 +644,21 @@ func TestRunBackupWithClientWrongPassphraseFails(t *testing.T) {
 		},
 	}
 
-	if err := runBackupWithClient(client, dbPath, "", "wrong-passphrase"); err == nil {
+	err = runBackupWithClient(client, dbPath, "", "wrong-passphrase")
+	if err == nil {
 		t.Fatalf("expected error when backing up with the wrong passphrase")
+	}
+	if !strings.Contains(err.Error(), "passphrase does not match database") {
+		t.Fatalf("expected wrapped passphrase mismatch error, got %v", err)
+	}
+	if !strings.Contains(err.Error(), dbPath) {
+		t.Fatalf("expected error to include db path %q, got %v", dbPath, err)
+	}
+	if !strings.Contains(err.Error(), ".bak-*") {
+		t.Fatalf("expected error to mention .bak-* recovery, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "incorrect passphrase or corrupted snapshot") {
+		t.Fatalf("expected wrapped decrypt cause, got %v", err)
 	}
 
 	st, err = store.Open(dbPath)
@@ -795,8 +812,12 @@ func TestRunRotateWrongPassphraseLeavesNoBackup(t *testing.T) {
 	}
 	st.Close()
 
-	if err := runRotate(path, "wrong-passphrase", "new-passphrase"); err == nil {
+	err = runRotate(path, "wrong-passphrase", "new-passphrase")
+	if err == nil {
 		t.Fatalf("expected runRotate to fail with the wrong old passphrase")
+	}
+	if !strings.Contains(err.Error(), "passphrase does not match database") {
+		t.Fatalf("expected wrapped passphrase mismatch error, got %v", err)
 	}
 
 	leftovers, err := filepath.Glob(path + ".bak-*")

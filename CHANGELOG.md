@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `backup`/`rotate` passphrase verification now reports the database path and `.bak-*` recovery hint when the newest snapshot cannot be decrypted, instead of the raw decrypt error.
+
 ## [1.1.0] - 2026-11-10
 
 ### Fixed
