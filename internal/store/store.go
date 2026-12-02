@@ -5,6 +5,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -13,6 +14,11 @@ import (
 
 	_ "modernc.org/sqlite"
 )
+
+// ErrNotFound reports that the database file passed to Open does not exist.
+// Read-only commands check for it so a mistyped --db fails instead of
+// silently creating an empty database and reporting no snapshots.
+var ErrNotFound = errors.New("database not found")
 
 type Snapshot struct {
 	ID         int64
@@ -55,15 +61,36 @@ const (
 // "database is locked" error rather than a short, silent wait.
 const busyTimeoutMS = 5000
 
-// Open opens (creating if necessary) the SQLite database at path, ensures
-// its schema exists, and locks the file down to owner-only permissions.
+// Open opens an existing SQLite database at path, ensures its schema exists,
+// and locks the file down to owner-only permissions. It returns an error
+// wrapping ErrNotFound when the file does not exist, so read-only callers
+// don't create an empty database by accident.
 func Open(path string) (*Store, error) {
+	return open(path, false)
+}
+
+// Create opens the SQLite database at path, creating it if necessary. Only
+// commands that write new snapshots (backup) should use it; read-only
+// commands must use Open so a mistyped path fails instead of creating an
+// empty database.
+func Create(path string) (*Store, error) {
+	return open(path, true)
+}
+
+func open(path string, create bool) (*Store, error) {
+	flags := os.O_RDWR
+	if create {
+		flags |= os.O_CREATE
+	}
 	// Pre-create (or verify) the file at 0600 before sql.Open/migrate ever
 	// touches it, so a fresh database is never briefly created under the
 	// process umask (e.g. world-readable) before permissions are locked
 	// down.
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	f, err := os.OpenFile(path, flags, 0o600)
 	if err != nil {
+		if !create && errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("%w: %s", ErrNotFound, path)
+		}
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	if err := f.Close(); err != nil {

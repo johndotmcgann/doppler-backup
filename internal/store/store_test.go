@@ -15,9 +15,9 @@ var testKDFParams = KDFParams{N: legacyScryptN, R: legacyScryptR, P: legacyScryp
 func openTestStore(t *testing.T) *Store {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "test.db")
-	st, err := Open(path)
+	st, err := Create(path)
 	if err != nil {
-		t.Fatalf("open store: %v", err)
+		t.Fatalf("create store: %v", err)
 	}
 	t.Cleanup(func() { st.Close() })
 	return st
@@ -459,16 +459,42 @@ func TestOpenMigratesPreFormatColumnDatabase(t *testing.T) {
 	}
 }
 
-// TestOpenNeverCreatesFileUnderLoosePermissions guards against the file
+func TestOpenMissingDatabaseFailsWithoutCreating(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing.db")
+
+	_, err := Open(path)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound, got %v", err)
+	}
+	if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+		t.Fatalf("Open must not create the database file, stat err: %v", statErr)
+	}
+}
+
+func TestCreateCreatesMissingDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new.db")
+
+	st, err := Create(path)
+	if err != nil {
+		t.Fatalf("create store: %v", err)
+	}
+	defer st.Close()
+
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("expected Create to create the database file: %v", err)
+	}
+}
+
+// TestCreateNeverCreatesFileUnderLoosePermissions guards against the file
 // being briefly created under the process umask (e.g. world-readable)
-// before being locked down to 0600 — Open must create it at 0600 from the
+// before being locked down to 0600 — Create must create it at 0600 from the
 // start rather than creating then chmod'ing.
-func TestOpenNeverCreatesFileUnderLoosePermissions(t *testing.T) {
+func TestCreateNeverCreatesFileUnderLoosePermissions(t *testing.T) {
 	old := syscall.Umask(0o002)
 	defer syscall.Umask(old)
 
 	path := filepath.Join(t.TempDir(), "perm.db")
-	st, err := Open(path)
+	st, err := Create(path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -483,9 +509,9 @@ func TestOpenNeverCreatesFileUnderLoosePermissions(t *testing.T) {
 	}
 }
 
-func TestOpenRestrictsFilePermissions(t *testing.T) {
+func TestCreateRestrictsFilePermissions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "perms.db")
-	st, err := Open(path)
+	st, err := Create(path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -500,10 +526,10 @@ func TestOpenRestrictsFilePermissions(t *testing.T) {
 	}
 }
 
-func TestOpenPathWithQueryAndFragment(t *testing.T) {
+func TestCreatePathWithQueryAndFragment(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "backup?live#v1.db")
 
-	st, err := Open(path)
+	st, err := Create(path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -539,9 +565,9 @@ func TestOpenRelativePath(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(oldwd) }()
 
-	st, err := Open("rel.db")
+	st, err := Create("rel.db")
 	if err != nil {
-		t.Fatalf("open store: %v", err)
+		t.Fatalf("create store: %v", err)
 	}
 	defer st.Close()
 
@@ -571,9 +597,9 @@ func TestOpenSetsBusyTimeout(t *testing.T) {
 // must set a busy timeout and let it wait for the first writer to commit.
 func TestConcurrentWriteWaitsForLock(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "concurrent.db")
-	first, err := Open(path)
+	first, err := Create(path)
 	if err != nil {
-		t.Fatalf("open first store: %v", err)
+		t.Fatalf("create first store: %v", err)
 	}
 	defer first.Close()
 	second, err := Open(path)

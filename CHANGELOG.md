@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `store.Open` no longer creates a database: read paths (`list`, `restore`, `rotate`) fail with `database not found: <path>` on a mistyped `--db` instead of silently creating an empty database, while `backup` uses the new `store.Create` to create it on first use (F24).
+
 ## [1.1.0] - 2026-11-10
 
 ### Fixed

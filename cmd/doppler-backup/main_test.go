@@ -258,7 +258,7 @@ func TestRunRestoreWithClientVersionCheckErrorFailsFast(t *testing.T) {
 func TestRunRestoreWithClientLatestSnapshot(t *testing.T) {
 	dbPath := setTestDB(t)
 
-	st, err := store.Open(dbPath)
+	st, err := store.Create(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -380,7 +380,7 @@ func TestRestoreCleansUpTempFileOnSignal(t *testing.T) {
 func signalTestChildMain() {
 	dbPath := os.Getenv("DOPPLER_BACKUP_SIGTEST_DB")
 
-	st, err := store.Open(dbPath)
+	st, err := store.Create(dbPath)
 	if err != nil {
 		log.Fatalf("open store: %v", err)
 	}
@@ -522,7 +522,7 @@ func TestCreatePlaintextTempUsesDirWhenUsable(t *testing.T) {
 func TestRunRestoreWithClientSpecificSnapshotID(t *testing.T) {
 	dbPath := setTestDB(t)
 
-	st, err := store.Open(dbPath)
+	st, err := store.Create(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -570,16 +570,62 @@ func TestRunRestoreWithClientSpecificSnapshotID(t *testing.T) {
 func TestRunRestoreWithClientNoSnapshotFound(t *testing.T) {
 	dbPath := setTestDB(t)
 
+	st, err := store.Create(dbPath)
+	if err != nil {
+		t.Fatalf("create store: %v", err)
+	}
+	st.Close()
+
 	client := &fakeClient{}
 	if err := runRestoreWithClient(client, dbPath, "proj", "dev", "passphrase", 0); err == nil {
 		t.Fatalf("expected error when no snapshot exists")
 	}
 }
 
+func TestReadCommandsDoNotCreateMissingDatabase(t *testing.T) {
+	client := &fakeClient{}
+	cases := []struct {
+		name string
+		run  func(string) error
+	}{
+		{"list", func(path string) error { return runList(path, "") }},
+		{"restore", func(path string) error {
+			return runRestoreWithClient(client, path, "proj", "dev", "passphrase", 0)
+		}},
+		{"rotate", func(path string) error { return runRotate(path, "old-passphrase", "new-passphrase") }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := setTestDB(t)
+			if err := tc.run(path); !errors.Is(err, store.ErrNotFound) {
+				t.Fatalf("expected ErrNotFound, got %v", err)
+			}
+			if _, statErr := os.Stat(path); !os.IsNotExist(statErr) {
+				t.Fatalf("read command must not create the database, stat err: %v", statErr)
+			}
+		})
+	}
+}
+
+func TestIsFirstUseMissingDatabaseIsTrueWithoutCreating(t *testing.T) {
+	dbPath := setTestDB(t)
+
+	first, err := isFirstUse(dbPath)
+	if err != nil {
+		t.Fatalf("isFirstUse: %v", err)
+	}
+	if !first {
+		t.Fatalf("expected a missing database to be first use")
+	}
+	if _, statErr := os.Stat(dbPath); !os.IsNotExist(statErr) {
+		t.Fatalf("isFirstUse must not create the database, stat err: %v", statErr)
+	}
+}
+
 func TestRunRestoreWithClientWrongPassphraseFails(t *testing.T) {
 	dbPath := setTestDB(t)
 
-	st, err := store.Open(dbPath)
+	st, err := store.Create(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -609,7 +655,7 @@ func TestRunRestoreWithClientWrongPassphraseFails(t *testing.T) {
 func TestRunBackupWithClientWrongPassphraseFails(t *testing.T) {
 	dbPath := setTestDB(t)
 
-	st, err := store.Open(dbPath)
+	st, err := store.Create(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -644,7 +690,7 @@ func TestRunBackupWithClientWrongPassphraseFails(t *testing.T) {
 		t.Fatalf("expected error when backing up with the wrong passphrase")
 	}
 
-	st, err = store.Open(dbPath)
+	st, err = store.Create(dbPath)
 	if err != nil {
 		t.Fatalf("reopen store: %v", err)
 	}
@@ -665,7 +711,7 @@ func TestRunBackupWithClientWrongPassphraseFails(t *testing.T) {
 func TestRunRestoreWithClientRejectsCrossConfigSwap(t *testing.T) {
 	dbPath := setTestDB(t)
 
-	st, err := store.Open(dbPath)
+	st, err := store.Create(dbPath)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -726,7 +772,7 @@ func TestRunRestoreWithClientRejectsCrossConfigSwap(t *testing.T) {
 func TestRunRotateEndToEnd(t *testing.T) {
 	path := setTestDB(t)
 
-	st, err := store.Open(path)
+	st, err := store.Create(path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -774,7 +820,7 @@ func TestRunRotateEndToEnd(t *testing.T) {
 func TestRunRotateWrongPassphraseLeavesNoBackup(t *testing.T) {
 	path := setTestDB(t)
 
-	st, err := store.Open(path)
+	st, err := store.Create(path)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
@@ -1081,6 +1127,12 @@ func TestValidatePassphraseStrength(t *testing.T) {
 
 func TestRunListEmptyAndPopulated(t *testing.T) {
 	dbPath := setTestDB(t)
+
+	empty, err := store.Create(dbPath)
+	if err != nil {
+		t.Fatalf("create store: %v", err)
+	}
+	empty.Close()
 
 	if err := runList(dbPath, ""); err != nil {
 		t.Fatalf("run list (empty): %v", err)
