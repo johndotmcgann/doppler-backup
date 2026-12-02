@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- CI: pin `actions/checkout` and `actions/setup-go` to commit SHAs (keeping `v7` tags in comments) and pin `govulncheck` to `v1.10.0` instead of `@latest`, so workflow results are reproducible (F21).
+
 ## [1.1.0] - 2026-11-10
 
 ### Fixed
