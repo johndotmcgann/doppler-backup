@@ -5,6 +5,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -236,7 +237,7 @@ func (s *Store) EnsureSalt(generate func() ([]byte, error), defaultParams KDFPar
 	if err == nil {
 		return salt, params, nil
 	}
-	if err != sql.ErrNoRows {
+	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, KDFParams{}, fmt.Errorf("read kdf salt: %w", err)
 	}
 	salt, err = generate()
@@ -257,7 +258,7 @@ func (s *Store) EnsureSalt(generate func() ([]byte, error), defaultParams KDFPar
 // passphrase is being created or merely re-entered.
 func (s *Store) HasSalt() (bool, error) {
 	_, _, err := s.readSalt()
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
@@ -271,7 +272,7 @@ func (s *Store) HasSalt() (bool, error) {
 // database).
 func (s *Store) CurrentSalt() ([]byte, KDFParams, error) {
 	salt, params, err := s.readSalt()
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, KDFParams{}, fmt.Errorf("no backups exist yet; nothing to rotate")
 	}
 	if err != nil {
@@ -375,7 +376,7 @@ func (s *Store) GetSnapshot(id int64) (*Snapshot, error) {
 func scanSnapshot(row *sql.Row) (*Snapshot, error) {
 	var snap Snapshot
 	err := row.Scan(&snap.ID, &snap.Project, &snap.Config, &snap.TakenAt, &snap.Nonce, &snap.Ciphertext, &snap.Format)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

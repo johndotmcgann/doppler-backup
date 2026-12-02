@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The store now detects `sql.ErrNoRows` with `errors.Is` instead of direct equality, so a missing row keeps being treated as "not found" even if a driver or caller wraps the sentinel (F18).
+
 ## [1.1.0] - 2026-11-10
 
 ### Fixed
