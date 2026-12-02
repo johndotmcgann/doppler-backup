@@ -150,9 +150,12 @@ func (c *Client) Version() (string, error) {
 }
 
 // parseVersion parses a "major.minor.patch" string into its three integer
-// components.
+// components, ignoring any pre-release or build suffix (e.g. "-beta", "+build").
 func parseVersion(v string) ([3]int, error) {
 	var out [3]int
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		v = v[:i]
+	}
 	parts := strings.Split(v, ".")
 	if len(parts) != 3 {
 		return out, fmt.Errorf("expected major.minor.patch, got %q", v)
@@ -173,9 +176,9 @@ func CheckMinVersion(installed string) error {
 	got, err := parseVersion(installed)
 	if err != nil {
 		return fmt.Errorf(
-			"could not parse doppler CLI version %q; doppler CLI %s or newer is required "+
+			"could not parse doppler CLI version %q (%w); doppler CLI %s or newer is required "+
 				"— upgrade with your package manager or see https://docs.doppler.com/docs/install-cli",
-			installed, MinVersion)
+			installed, err, MinVersion)
 	}
 	want, err := parseVersion(MinVersion)
 	if err != nil {

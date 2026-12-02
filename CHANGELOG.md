@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The doppler CLI version check accepts pre-release and build suffixes (e.g. `3.77.0-beta`, `3.77.0+build`), and its parse error now includes the underlying reason (F20).
+
 ## [1.1.0] - 2026-11-10
 
 ### Fixed
