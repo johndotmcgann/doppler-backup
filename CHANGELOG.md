@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The CI workflow test now parses `.github/workflows/ci.yml` with a YAML parser instead of a hand-rolled indentation parser, and the signal-cleanup test blocks on a channel instead of a fixed 3-second sleep (F22).
+
 ## [1.1.0] - 2026-11-10
 
 ### Fixed
