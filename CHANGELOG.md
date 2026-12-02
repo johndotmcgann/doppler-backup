@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Corrected comments that misattributed the legacy scrypt parameters (`32768`/`8`/`1`) to the 2009 paper's "interactive" default; they are now described as the value hardcoded before the `kdf_*` columns existed (F19).
+
 ## [1.1.0] - 2026-11-10
 
 ### Fixed

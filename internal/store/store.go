@@ -36,11 +36,11 @@ type KDFParams struct {
 	N, R, P int
 }
 
-// legacyScryptN, legacyScryptR, legacyScryptP are scrypt's 2009
-// "interactive" defaults, used as the kdf_n/kdf_r/kdf_p columns' DEFAULT in
-// both the CREATE TABLE and the ALTER TABLE backfill below, so a database
-// created before those columns existed (and thus derived its key under
-// these values, hardcoded at the time) keeps re-deriving correctly without
+// legacyScryptN, legacyScryptR, legacyScryptP are the scrypt parameters
+// hardcoded before the kdf_n/kdf_r/kdf_p columns existed, used as those
+// columns' DEFAULT in both the CREATE TABLE and the ALTER TABLE backfill
+// below, so a database created before those columns existed (and thus
+// derived its key under these values) keeps re-deriving correctly without
 // requiring a rotate.
 const (
 	legacyScryptN = 32768
@@ -130,9 +130,9 @@ func (s *Store) migrate() error {
 	// Databases created before kdf_n/kdf_r/kdf_p existed have a meta table
 	// without them; CREATE TABLE IF NOT EXISTS above is a no-op there, so
 	// add the columns explicitly. The DEFAULT above matches the scrypt
-	// parameters those older databases were actually created with (scrypt's
-	// 2009 "interactive" defaults), so existing keys keep re-deriving
-	// correctly.
+	// parameters those older databases were actually created with (the
+	// value hardcoded before these columns existed), so existing keys keep
+	// re-deriving correctly.
 	if err := s.addMissingKDFColumns(); err != nil {
 		return err
 	}
