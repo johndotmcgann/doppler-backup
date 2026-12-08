@@ -367,7 +367,16 @@ func TestRestoreCleansUpTempFileOnSignal(t *testing.T) {
 	if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
 		t.Fatalf("signal child: %v", err)
 	}
-	_ = cmd.Wait()
+
+	waitCh := make(chan error, 1)
+	go func() { waitCh <- cmd.Wait() }()
+	select {
+	case <-waitCh:
+	case <-time.After(5 * time.Second):
+		cmd.Process.Kill()
+		<-waitCh
+		t.Fatalf("child did not exit after SIGINT")
+	}
 
 	if _, err := os.Stat(tempPath); !os.IsNotExist(err) {
 		t.Fatalf("expected temp file %q to be removed after SIGINT, stat err: %v", tempPath, err)
@@ -401,17 +410,20 @@ func signalTestChildMain() {
 	}
 	st.Close()
 
-	client := &slowUploadClient{notify: os.NewFile(3, "notify-pipe")}
+	client := &slowUploadClient{notify: os.NewFile(3, "notify-pipe"), stall: make(chan struct{})}
 	if err := runRestoreWithClient(client, dbPath, "proj", "dev", "passphrase", 0); err != nil {
 		log.Fatalf("restore: %v", err)
 	}
 }
 
 // slowUploadClient reports the temp file path it was handed over notify and
-// then stalls, simulating an upload that's still in flight when a signal
-// arrives.
+// then blocks until the process is signalled, simulating an upload that's
+// still in flight when a signal arrives. Blocking on a channel (rather than
+// sleeping for a fixed duration) means a signal handler failure can never be
+// masked by the upload completing on its own.
 type slowUploadClient struct {
 	notify *os.File
+	stall  <-chan struct{}
 }
 
 func (c *slowUploadClient) ListProjects() ([]doppler.Project, error) { return nil, nil }
@@ -425,7 +437,7 @@ func (c *slowUploadClient) UploadSecrets(_, _, path string) error {
 	if _, err := c.notify.WriteString(path + "\n"); err != nil {
 		return err
 	}
-	time.Sleep(3 * time.Second)
+	<-c.stall
 	return nil
 }
 func (c *slowUploadClient) Version() (string, error) { return doppler.MinVersion, nil }
