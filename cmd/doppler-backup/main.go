@@ -218,6 +218,9 @@ func newBackupCmd(dbPath *string) *cobra.Command {
 // path to decide whether to ask for the passphrase twice.
 func isFirstUse(dbPath string) (bool, error) {
 	st, err := store.Open(dbPath)
+	if errors.Is(err, store.ErrNotFound) {
+		return true, nil
+	}
 	if err != nil {
 		return false, err
 	}
@@ -234,10 +237,18 @@ func runBackup(dbPath, project, passphrase string) error {
 }
 
 // openStoreAndKey opens the backup database at dbPath and derives the
-// AES key for passphrase from its (ensuring-if-absent) KDF salt. On error
-// the store is closed before returning.
-func openStoreAndKey(dbPath, passphrase string) (*store.Store, []byte, error) {
-	st, err := store.Open(dbPath)
+// AES key for passphrase from its (ensuring-if-absent) KDF salt. When create
+// is true a missing database is created (backup); otherwise a missing
+// database is an error (restore), so a mistyped --db can't silently become a
+// fresh empty database. On error the store is closed before returning.
+func openStoreAndKey(dbPath, passphrase string, create bool) (*store.Store, []byte, error) {
+	var st *store.Store
+	var err error
+	if create {
+		st, err = store.Create(dbPath)
+	} else {
+		st, err = store.Open(dbPath)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -283,7 +294,7 @@ func runBackupWithClient(client dopplerClient, dbPath, project, passphrase strin
 		return err
 	}
 
-	st, key, err := openStoreAndKey(dbPath, passphrase)
+	st, key, err := openStoreAndKey(dbPath, passphrase, true)
 	if err != nil {
 		return err
 	}
@@ -430,7 +441,7 @@ func runRestoreWithClient(client dopplerClient, dbPath, project, config, passphr
 		return err
 	}
 
-	st, key, err := openStoreAndKey(dbPath, passphrase)
+	st, key, err := openStoreAndKey(dbPath, passphrase, false)
 	if err != nil {
 		return err
 	}
