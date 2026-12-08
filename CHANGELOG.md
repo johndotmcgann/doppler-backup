@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-08
+
 ### Upgrade notes
 
 - `list`, `restore` and `rotate` now fail with `database not found` when `--db` does not exist, instead of creating an empty database.
