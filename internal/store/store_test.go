@@ -614,6 +614,72 @@ func TestOpenSetsBusyTimeout(t *testing.T) {
 	}
 }
 
+// TestRotateKeyWaitsForWriterLock covers rotation starting while another
+// connection holds a write lock. A deferred transaction reads first, then
+// upgrades to a write lock, and that upgrade fails with SQLITE_BUSY
+// immediately (the busy handler is skipped to avoid deadlock). Rotation must
+// take its write lock up front (BEGIN IMMEDIATE) so it waits for the other
+// writer instead of failing.
+func TestRotateKeyWaitsForWriterLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rotate-concurrent.db")
+	first, err := Create(path)
+	if err != nil {
+		t.Fatalf("open first store: %v", err)
+	}
+	defer first.Close()
+	second, err := Open(path)
+	if err != nil {
+		t.Fatalf("open second store: %v", err)
+	}
+	defer second.Close()
+
+	if _, _, err := first.EnsureSalt(func() ([]byte, error) { return []byte("old-salt-0123456"), nil }, testKDFParams); err != nil {
+		t.Fatalf("ensure salt: %v", err)
+	}
+	if err := first.SaveSnapshot("proj", "dev", 0, []byte("nonce1"), []byte("cipher1")); err != nil {
+		t.Fatalf("save snapshot: %v", err)
+	}
+
+	// Hold the write lock on the first connection with an uncommitted insert.
+	tx, err := first.db.Begin()
+	if err != nil {
+		t.Fatalf("begin transaction: %v", err)
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO snapshots (project, config, nonce, ciphertext) VALUES ('proj', 'prd', 'n2', 'c2')`,
+	); err != nil {
+		tx.Rollback()
+		t.Fatalf("insert while holding write lock: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := second.RotateKey([]byte("new-salt-0123456"), testKDFParams, func(snap Snapshot) ([]byte, []byte, error) {
+			return append(snap.Nonce, '-', 'r'), append(snap.Ciphertext, '-', 'r'), nil
+		})
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		t.Fatalf("expected rotation to wait for the writer lock, got early return: %v", err)
+	case <-time.After(250 * time.Millisecond):
+	}
+
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("rotation after lock released: %v", err)
+		}
+	case <-time.After(busyTimeoutMS * time.Millisecond):
+		t.Fatalf("rotation did not complete after the lock was released")
+	}
+}
+
 // TestConcurrentWriteWaitsForLock covers an overlapping run (e.g. cron
 // firing while the previous backup is still writing): with SQLite's default
 // busy handler the second writer fails immediately with SQLITE_BUSY, so Open
