@@ -304,6 +304,7 @@ First stable release, coinciding with the repository going public.
 - Version injection for production builds via `build.sh`.
 - README with usage instructions and MIT license.
 
+[1.2.0]: https://github.com/johndotmcgann/doppler-backup/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/johndotmcgann/doppler-backup/compare/v1.0.3...v1.1.0
 [1.0.3]: https://github.com/johndotmcgann/doppler-backup/compare/v1.0.0...v1.0.3
 [1.0.0]: https://github.com/johndotmcgann/doppler-backup/compare/v0.10.0...v1.0.0
