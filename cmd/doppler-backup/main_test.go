@@ -859,6 +859,59 @@ func TestRunRotateEndToEnd(t *testing.T) {
 	}
 }
 
+// TestRunRotateUpgradesLegacyFormat verifies F25: rotate re-encrypts a
+// pre-AAD (format 0) snapshot with project/config associated data and updates
+// its format flag, so the F15 binding protection reaches legacy rows too.
+func TestRunRotateUpgradesLegacyFormat(t *testing.T) {
+	path := setTestDB(t)
+
+	st, err := store.Create(path)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	salt, params, err := st.EnsureSalt(crypto.GenerateSalt, testKDFParams)
+	if err != nil {
+		t.Fatalf("ensure salt: %v", err)
+	}
+	oldKey, err := crypto.DeriveKey("old-passphrase", salt, crypto.Params(params))
+	if err != nil {
+		t.Fatalf("derive old key: %v", err)
+	}
+	nonce, ciphertext, err := crypto.Encrypt(oldKey, []byte(`{"KEY":"val"}`), nil)
+	if err != nil {
+		t.Fatalf("encrypt: %v", err)
+	}
+	if err := st.SaveSnapshot("proj", "dev", 0, nonce, ciphertext); err != nil {
+		t.Fatalf("save snapshot: %v", err)
+	}
+	st.Close()
+
+	if err := runRotate(path, "old-passphrase", "new-passphrase"); err != nil {
+		t.Fatalf("run rotate: %v", err)
+	}
+
+	st, err = store.Open(path)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	snap, err := st.LatestSnapshot("proj", "dev")
+	if err != nil {
+		t.Fatalf("latest snapshot: %v", err)
+	}
+	if snap == nil {
+		t.Fatalf("snapshot missing after rotation")
+	}
+	if snap.Format != snapshotFormatAAD {
+		t.Fatalf("expected legacy snapshot upgraded to format %d, got %d", snapshotFormatAAD, snap.Format)
+	}
+	st.Close()
+
+	client := &fakeClient{}
+	if err := runRestoreWithClient(client, path, "proj", "dev", "new-passphrase", 0); err != nil {
+		t.Fatalf("expected new passphrase to restore upgraded snapshot: %v", err)
+	}
+}
+
 // TestRunRotateWrongPassphraseLeavesNoBackup verifies F16: a wrong
 // --old-passphrase must fail before the database is copied, so no stale
 // ".bak-<ts>" full copy is left next to it.

@@ -309,8 +309,9 @@ func (s *Store) CurrentSalt() ([]byte, KDFParams, error) {
 // RotateKey re-encrypts every snapshot and replaces the stored KDF salt and
 // parameters inside a single transaction: either every row and the salt
 // update succeed, or none of them do. reencrypt is called once per snapshot
-// and must return the new nonce/ciphertext for newSalt's key.
-func (s *Store) RotateKey(newSalt []byte, newParams KDFParams, reencrypt func(Snapshot) (nonce, ciphertext []byte, err error)) (int, error) {
+// and must return the new nonce/ciphertext for newSalt's key plus the format
+// flag that describes how the new ciphertext is bound.
+func (s *Store) RotateKey(newSalt []byte, newParams KDFParams, reencrypt func(Snapshot) (nonce, ciphertext []byte, format int, err error)) (int, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, fmt.Errorf("begin rotation: %w", err)
@@ -339,12 +340,12 @@ func (s *Store) RotateKey(newSalt []byte, newParams KDFParams, reencrypt func(Sn
 	rows.Close()
 
 	for _, snap := range snaps {
-		nonce, ciphertext, err := reencrypt(snap)
+		nonce, ciphertext, format, err := reencrypt(snap)
 		if err != nil {
 			tx.Rollback()
 			return 0, fmt.Errorf("rotate snapshot %d (%s/%s): %w", snap.ID, snap.Project, snap.Config, err)
 		}
-		if _, err := tx.Exec(`UPDATE snapshots SET nonce = ?, ciphertext = ? WHERE id = ?`, nonce, ciphertext, snap.ID); err != nil {
+		if _, err := tx.Exec(`UPDATE snapshots SET nonce = ?, ciphertext = ?, format = ? WHERE id = ?`, nonce, ciphertext, format, snap.ID); err != nil {
 			tx.Rollback()
 			return 0, fmt.Errorf("update snapshot %d: %w", snap.ID, err)
 		}
