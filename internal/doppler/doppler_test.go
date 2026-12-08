@@ -183,7 +183,9 @@ func TestCheckMinVersion(t *testing.T) {
 		{"older major", "2.99.99", true},
 		{"older minor", "3.75.99", true},
 		{"malformed", "not-a-version", true},
-		{"malformed trailing garbage", "3.76.0-beta", true},
+		{"pre-release", "3.76.0-beta", false},
+		{"pre-release older", "3.75.0-beta", true},
+		{"build metadata", "3.76.0+build.5", false},
 		{"empty", "", true},
 	}
 	for _, tt := range tests {
@@ -196,6 +198,16 @@ func TestCheckMinVersion(t *testing.T) {
 				t.Fatalf("expected no error for installed=%q, got %v", tt.installed, err)
 			}
 		})
+	}
+}
+
+func TestCheckMinVersionReportsParseError(t *testing.T) {
+	err := CheckMinVersion("not-a-version")
+	if err == nil {
+		t.Fatal("expected error for malformed version")
+	}
+	if !strings.Contains(err.Error(), "expected major.minor.patch") {
+		t.Fatalf("expected parse error in message, got %v", err)
 	}
 }
 
