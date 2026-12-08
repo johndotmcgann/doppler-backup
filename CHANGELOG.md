@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- `list`, `restore` and `rotate` now fail with `database not found` when `--db` does not exist, instead of creating an empty database.
+- `rotate` upgrades pre-1.1.0 snapshots to the project/config-bound format. After rotating, versions older than 1.1.0 can no longer restore them (the `.bak-*` copy is unchanged).
+
+### Added
+
+- Regression tests for rotating pre-1.1.0 snapshots and for treating a missing database as first use. (F29)
+
+### Changed
+
+- The CI workflow test parses the YAML properly, and the signal-cleanup test no longer relies on a fixed sleep. (F22)
+- The duplicate schema-inspection loops in the store share one helper. (F27)
+- CI pins `actions/checkout` and `actions/setup-go` to commit SHAs and `govulncheck` to v1.10.0. (F21)
+
+### Fixed
+
+- A missing row is recognised even if the error is wrapped. (F18)
+- Corrected comments about where the legacy scrypt parameters came from. (F19)
+- The Doppler CLI version check accepts pre-release and build suffixes, and reports why parsing failed. (F20)
+- `rotate` waits for a concurrent writer instead of failing with `SQLITE_BUSY`. (F23)
+- A mistyped `--db` no longer creates an empty database on `list`, `restore` or `rotate`. (F24)
+- `rotate` binds pre-1.1.0 snapshots to their project and config. (F25)
+- `restore` removes its decrypted temp file on `SIGHUP`, such as a dropped SSH session. (F26)
+- A failed passphrase check names the database and suggests the `.bak-*` copy. (F28)
+
 ## [1.1.0] - 2026-11-10
 
 ### Fixed
