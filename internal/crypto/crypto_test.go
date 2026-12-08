@@ -225,10 +225,10 @@ func TestDeriveKeyKnownAnswer(t *testing.T) {
 	}
 }
 
-func TestDefaultParamsStrongerThanScryptInteractiveDefault(t *testing.T) {
+func TestDefaultParamsStrongerThanLegacyHardcodedN(t *testing.T) {
 	params := DefaultParams()
 	if params.N <= 1<<15 {
-		t.Fatalf("expected N stronger than scrypt's 2009 interactive default (1<<15), got %d", params.N)
+		t.Fatalf("expected N stronger than the legacy hardcoded default (1<<15), got %d", params.N)
 	}
 }
 

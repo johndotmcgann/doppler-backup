@@ -26,9 +26,10 @@ type Params struct {
 }
 
 // DefaultParams returns the scrypt parameters used for newly created
-// databases. N=1<<15 was scrypt's original 2009 "interactive" (per-request)
-// default; this KDF instead runs at most once per CLI invocation, so a
-// higher work factor is free in practice.
+// databases. These are stronger than the N=1<<15/R=8/P=1 value that was
+// hardcoded before the kdf_n/kdf_r/kdf_p columns existed; this KDF instead
+// runs at most once per CLI invocation, so the higher work factor is free
+// in practice.
 func DefaultParams() Params {
 	return Params{N: 1 << 17, R: 8, P: 1}
 }
