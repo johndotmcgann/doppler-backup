@@ -384,8 +384,11 @@ func testRestoreCleansUpTempFileOnSignal(t *testing.T, sig syscall.Signal) {
 		t.Fatalf("signal child: %v", err)
 	}
 
-	waitCh := make(chan error, 1)
-	go func() { waitCh <- cmd.Wait() }()
+	waitCh := make(chan struct{})
+	go func() {
+		_ = cmd.Wait() // the child's exit status is not what's under test
+		close(waitCh)
+	}()
 	select {
 	case <-waitCh:
 	case <-time.After(5 * time.Second):

@@ -71,8 +71,9 @@ make install         # go install into $GOPATH/bin
 ## Usage
 
 All commands accept `--db PATH` to choose the SQLite database file
-(default `./doppler-backup.db`). The database is created automatically on
-first use and locked down to owner-only (`0600`) permissions.
+(default `./doppler-backup.db`). `backup` creates the database on first use,
+locked down to owner-only (`0600`) permissions; `list`, `restore` and
+`rotate` fail with `database not found` if it does not exist.
 
 A passphrase is always required to encrypt or decrypt the backup database —
 there is no default and no environment-variable fallback. Pass it via
